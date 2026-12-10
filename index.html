@@ -28,18 +28,25 @@
 
     <header class="hud">
       <a class="brand" href="#" aria-label="Solenne, início"><span class="display">Solenne</span></a>
-      <a class="pill" href="#visita">Agende sua visita</a>
+      <div class="hud__right">
+        <!-- no celular o painel de elevador abre por este botão (mostra o andar atual) -->
+        <button class="lift" type="button" aria-expanded="false" aria-controls="elevator">
+          <span class="lift__floor" data-lift aria-hidden="true">T</span><span class="lift__label">Andares</span>
+        </button>
+        <a class="pill" href="#visita" data-cta>Agende sua visita</a>
+      </div>
     </header>
 
-    <!-- Painel de elevador: um botão por "andar" do filme -->
-    <nav class="elevator" aria-label="Capítulos">
+    <!-- Painel de elevador: um botão por "andar" do filme (as setas do teclado percorrem os andares) -->
+    <nav class="elevator" id="elevator" aria-label="Andares do filme">
       <ol>
-        <li><button type="button" data-floor="maquete" aria-current="step"><span>T</span><span class="elevator__name">Maquete</span></button></li>
-        <li><button type="button" data-floor="obra"><span>01</span><span class="elevator__name">A obra</span></button></li>
-        <li><button type="button" data-floor="pavimentos"><span>12</span><span class="elevator__name">Pavimentos</span></button></li>
-        <li><button type="button" data-floor="cobertura"><span>23</span><span class="elevator__name">Cobertura</span></button></li>
-        <li><button type="button" data-floor="sala"><span>24</span><span class="elevator__name">Sala</span></button></li>
-        <li><button type="button" data-floor="lazer rooftop"><span>R</span><span class="elevator__name">Lazer</span></button></li>
+        <li><button type="button" data-floor="maquete" aria-current="step"><span class="elevator__n">T</span><span class="elevator__name">Maquete</span></button></li>
+        <li><button type="button" data-floor="obra"><span class="elevator__n">01</span><span class="elevator__name">A obra</span></button></li>
+        <li><button type="button" data-floor="pavimentos"><span class="elevator__n">12</span><span class="elevator__name">Pavimentos</span></button></li>
+        <li><button type="button" data-floor="cobertura"><span class="elevator__n">23</span><span class="elevator__name">Cobertura</span></button></li>
+        <li><button type="button" data-floor="sala"><span class="elevator__n">24</span><span class="elevator__name">Sala</span></button></li>
+        <li><button type="button" data-floor="lazer"><span class="elevator__n">L</span><span class="elevator__name">Lazer</span></button></li>
+        <li><button type="button" data-floor="rooftop"><span class="elevator__n">R</span><span class="elevator__name">Rooftop</span></button></li>
       </ol>
     </nav>
 
@@ -52,7 +59,7 @@
             <p class="eyebrow" data-fade>Solenne apresenta <span class="display">Ourela</span></p>
             <h1 class="display s-hero__title" data-d="Começou cabendo|*na palma da mão.*" data-m="Começou|cabendo *na*|*palma da mão.*">Começou cabendo <em>na palma da mão.</em></h1>
             <p class="lede" data-fade>Vinte e quatro andares sobre a cidade, do primeiro traço à última laje.</p>
-            <a class="link" data-fade href="#visita">Agende sua visita</a>
+            <a class="link" data-fade href="#visita" data-cta>Agende sua visita</a>
           </div>
           <p class="cue" data-fade><i></i>Role para erguer a torre</p>
         </section>
@@ -74,12 +81,169 @@
             </ul>
           </div>
         </section>
+
+        <!-- Pavimentos: seletor sobre o keyframe 02; a faixa dos andares acende na torre -->
+        <section class="layer s-pav" data-bg-still="kf02" aria-labelledby="pav-title">
+          <svg class="floors" aria-hidden="true">
+            <polygon class="floors__span" points="0,0" />
+            <polygon class="floors__band" points="0,0" />
+          </svg>
+          <p class="floors__tag" aria-hidden="true"><b data-floors-n>12º</b> <span data-floors-l>pavimento tipo</span></p>
+          <p class="floors__below" aria-hidden="true">1º pavimento, abaixo do quadro</p>
+          <div class="s-pav__inner">
+            <h2 id="pav-title" class="display s-pav__title" data-d="Escolha a altura|*da sua vista.*" data-m="Escolha a altura|*da sua vista.*">Escolha a altura <em>da sua vista.</em></h2>
+          </div>
+          <div class="sheet s-pav__card">
+            <div class="seg" role="tablist" aria-label="Tipologias">
+              <button type="button" role="tab" id="tab-garden" aria-controls="ficha" aria-selected="false" tabindex="-1" data-typo="garden">Garden</button>
+              <button type="button" role="tab" id="tab-tipo" aria-controls="ficha" aria-selected="true" data-typo="tipo">Tipo</button>
+              <button type="button" role="tab" id="tab-cobertura" aria-controls="ficha" aria-selected="false" tabindex="-1" data-typo="cobertura">Cobertura</button>
+            </div>
+            <div class="ficha" id="ficha" role="tabpanel" aria-labelledby="tab-tipo">
+              <div class="ficha__head">
+                <p class="ficha__floor" data-f="floor">2º ao 22º pavimento</p>
+                <svg class="corte" viewBox="0 0 16 100" aria-hidden="true"></svg>
+              </div>
+              <dl class="ficha__dl">
+                <div><dt>Área privativa</dt><dd data-f="area">286 m²</dd></div>
+                <div><dt>Suítes</dt><dd data-f="suites">4</dd></div>
+                <div><dt>Unidades</dt><dd data-f="units">2 por andar</dd></div>
+                <div><dt>Vista</dt><dd data-f="view">Poente livre a partir do 8º</dd></div>
+              </dl>
+              <button type="button" class="link ficha__plan" aria-expanded="false" aria-controls="planta">Ver planta</button>
+              <figure class="planta" id="planta" hidden>
+                <svg viewBox="0 0 240 160" role="img" aria-labelledby="planta-cap"><g data-plan></g></svg>
+                <figcaption id="planta-cap" data-f="plancap">Planta esquemática do tipo, sem escala.</figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+
+        <!-- Cobertura: a chegada do drone -->
+        <section class="layer s-cob" data-bg-frame="200">
+          <div class="veil veil--left"></div>
+          <div class="s-cob__inner">
+            <p class="eyebrow">Cobertura duplex, 640 m²</p>
+            <h2 class="display s-cob__title" data-d="Vidro do piso ao teto,|*voltado para o poente.*" data-m="Vidro do piso|ao teto, *voltado*|*para o poente.*">Vidro do piso ao teto, <em>voltado para o poente.</em></h2>
+            <p class="lede">23º e 24º pavimentos. Terraço em volta, piscina no alto e a sala inteira de frente para o fim da tarde.</p>
+          </div>
+        </section>
+
+        <!-- Sala: hotspots de ambientes e acabamentos (pontos marcados no keyframe 03) -->
+        <section class="layer s-sala" data-bg-still="kf03" aria-labelledby="sala-title">
+          <div class="veil veil--top"></div>
+          <div class="s-sala__inner">
+            <h2 id="sala-title" class="display s-sala__title" data-d="Sete metros e quarenta|*de pé-direito.*" data-m="Sete metros|e quarenta *de*|*pé-direito.*">Sete metros e quarenta <em>de pé-direito.</em></h2>
+            <p class="lede">A luz entra pelas ripas e decide o resto.</p>
+          </div>
+          <p class="spots__hint">Passe o cursor ou toque nos pontos para ver os acabamentos.</p>
+          <ul class="spots" aria-label="Acabamentos da sala"></ul>
+          <div class="sheet s-sala__sheet">
+            <div class="sala-sheet__now">
+              <p class="sala-sheet__n" data-now-n></p>
+              <p class="sala-sheet__t" data-now-t></p>
+              <p class="sala-sheet__d" data-now-d></p>
+            </div>
+            <button type="button" class="link sala-sheet__all" aria-expanded="false" aria-controls="acabamentos">Todos os acabamentos</button>
+            <ol class="sala-sheet__list" id="acabamentos" hidden></ol>
+          </div>
+        </section>
+
+        <!-- Lazer: a subida da escada, um item a cada degrau de scroll -->
+        <section class="layer s-lazer" data-bg-frame="411" aria-labelledby="lazer-title">
+          <div class="veil veil--left"></div>
+          <div class="s-lazer__inner">
+            <h2 id="lazer-title" class="display s-lazer__title" data-d="Mais um lance de escada.|*Lá em cima, o dia*|*termina devagar.*" data-m="Mais um lance|de escada. *Lá em*|*cima, o dia termina*|*devagar.*">Mais um lance de escada. <em>Lá em cima, o dia termina devagar.</em></h2>
+            <ol class="amen">
+              <li class="amen__i"><span class="amen__n">01</span><span class="amen__t">Piscina de 18 m com borda infinita</span></li>
+              <li class="amen__i"><span class="amen__n">02</span><span class="amen__t">Deck em cumaru</span></li>
+              <li class="amen__i"><span class="amen__n">03</span><span class="amen__t">Jardim de oliveiras</span></li>
+              <li class="amen__i"><span class="amen__n">04</span><span class="amen__t">Bar de cobertura</span></li>
+              <li class="amen__i"><span class="amen__n">05</span><span class="amen__t">Spa com sauna seca</span></li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- Rooftop à noite: o fechamento -->
+        <section class="layer s-roof" data-bg-still="kf04" aria-labelledby="roof-title">
+          <div class="veil veil--sky"></div>
+          <div class="s-roof__inner">
+            <p class="eyebrow">Rooftop, acima do 24º</p>
+            <h2 id="roof-title" class="display s-roof__title" data-d="Venha ver o pôr do sol|*daqui.*" data-m="Venha ver|o pôr do sol|*daqui.*">Venha ver o pôr do sol <em>daqui.</em></h2>
+            <a class="btn" href="#visita" data-cta>Agende sua visita</a>
+          </div>
+        </section>
       </div>
 
       <div class="track" aria-hidden="true"></div>
     </main>
 
-    <footer class="foot" id="visita">
+    <!-- Agendamento (demonstração: nada é enviado) -->
+    <section class="visita" id="visita" aria-labelledby="visita-title">
+      <div class="visita__intro">
+        <p class="eyebrow">Decorado e rooftop</p>
+        <h2 id="visita-title" class="display visita__title">Agende sua <em>visita.</em></h2>
+        <p class="visita__lede">Visitas guiadas ao decorado, de terça a domingo. No horário do pôr do sol, a visita termina no rooftop.</p>
+        <dl class="visita__facts">
+          <div><dt>Plantão</dt><dd>Terça a domingo, das 10h às 19h</dd></div>
+          <div><dt>Duração</dt><dd>Cerca de 50 minutos</dd></div>
+        </dl>
+      </div>
+      <div class="visita__panel">
+        <form class="visit-form" novalidate>
+          <div class="field">
+            <label for="v-nome">Nome</label>
+            <input id="v-nome" name="nome" type="text" autocomplete="name" aria-describedby="v-nome-err" />
+            <p class="field__error" id="v-nome-err" hidden></p>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="v-whats">WhatsApp</label>
+              <input id="v-whats" name="whats" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(11) 98765-4321" aria-describedby="v-whats-err" />
+              <p class="field__error" id="v-whats-err" hidden></p>
+            </div>
+            <div class="field">
+              <label for="v-email">E-mail</label>
+              <input id="v-email" name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" aria-describedby="v-email-err" />
+              <p class="field__error" id="v-email-err" hidden></p>
+            </div>
+          </div>
+          <fieldset class="field" data-group="tipo">
+            <legend>Tipologia</legend>
+            <div class="chips" aria-describedby="v-tipo-err">
+              <label class="chip"><input type="radio" name="tipo" value="Garden" /><span>Garden</span></label>
+              <label class="chip"><input type="radio" name="tipo" value="Tipo" /><span>Tipo</span></label>
+              <label class="chip"><input type="radio" name="tipo" value="Cobertura" /><span>Cobertura</span></label>
+            </div>
+            <p class="field__error" id="v-tipo-err" hidden></p>
+          </fieldset>
+          <fieldset class="field" data-group="horario">
+            <legend>Horário</legend>
+            <div class="chips" aria-describedby="v-horario-err">
+              <label class="chip"><input type="radio" name="horario" value="manhã" /><span>Manhã</span></label>
+              <label class="chip"><input type="radio" name="horario" value="tarde" /><span>Tarde</span></label>
+              <label class="chip"><input type="radio" name="horario" value="pôr do sol" /><span>Pôr do sol</span></label>
+            </div>
+            <p class="field__error" id="v-horario-err" hidden></p>
+          </fieldset>
+          <div class="field field--check">
+            <label class="check"><input type="checkbox" name="ciente" aria-describedby="v-ciente-err" /><span>Entendo que esta é uma demonstração e que nenhum dado será enviado.</span></label>
+            <p class="field__error" id="v-ciente-err" hidden></p>
+          </div>
+          <button class="btn visit-form__submit" type="submit"><span class="btn__label">Agendar visita</span></button>
+          <p class="visit-form__note">Demonstração: os dados ficam só nesta página e somem ao recarregar.</p>
+        </form>
+        <div class="visit-done" hidden tabindex="-1">
+          <svg class="visit-done__mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" /><path d="M14 25l7 7 13-15" /></svg>
+          <p class="display visit-done__title">Pedido registrado nesta demonstração.</p>
+          <p class="visit-done__text">Nada foi enviado. <span data-out="nome"></span>, a visita <span data-out="tipo"></span> ficaria <span data-out="horario"></span>, com a confirmação pelo WhatsApp <span data-out="whats"></span>.</p>
+          <button type="button" class="link visit-done__again">Fazer outro pedido</button>
+        </div>
+        <p class="visually-hidden" role="status" data-status></p>
+      </div>
+    </section>
+
+    <footer class="foot">
       <p class="display foot__brand">Solenne</p>
       <p class="foot__note">Marca fictícia; imagens ilustrativas. Projeto conceito por LemesCode.</p>
     </footer>
