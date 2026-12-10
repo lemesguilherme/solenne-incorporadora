@@ -32,7 +32,9 @@ export type Camera = {
   bg: string // cor de fundo atrás do quadro
   clamp?: boolean // false: o quadro pode ficar menor que a tela (só onde o fundo é o gesso achatado)
   free?: boolean // true: em pé, usa fx/sx da própria câmera em vez de seguir o recorte do assunto
+  edge?: number // px da tela: à direita dele o quadro some no fundo (degradê de EDGE_FEATHER px antes)
 }
+const EDGE_FEATHER = 160
 
 const pad = (i: number) => String(i).padStart(4, '0')
 const src = (i: number, mobile: boolean) => `/${mobile ? 'frames-m' : 'frames'}/${pad(i)}.webp`
@@ -45,7 +47,20 @@ type Rect = { x: number; y: number; w: number; h: number }
 const Tier = { None: 0, Preview: 1, Mid: 2, Full: 3 } as const
 type Tier = (typeof Tier)[keyof typeof Tier]
 
-type Still = { img?: HTMLImageElement; crop?: Rect; frame: number }
+type Still = { img?: HTMLImageElement; crop?: Rect; frame: number; full: boolean }
+
+/**
+ * Máscara das transições T2, T3 e do montante: o quadro `top` (congelado) fica por cima do filme
+ * dentro da região que `path` desenha (com a regra evenodd); fora dela aparece o filme. `after`
+ * desenha por cima (filete, montante). `key` muda sempre que a geometria muda (o render compara).
+ */
+export type Mask = {
+  owner: string // a cena que pôs a máscara (só ela tira)
+  top: number
+  path: (g: CanvasRenderingContext2D, w: number, h: number) => void
+  after?: (g: CanvasRenderingContext2D, w: number, h: number) => void
+  key: string
+}
 
 export class Film {
   canvas: HTMLCanvasElement
@@ -56,7 +71,8 @@ export class Film {
   crops: (Rect | undefined)[] = [] // área do quadro lógico que o arquivo cobre (só nos recortes em pé)
   files: string[] = [] // pasta de onde veio a versão atual de cada quadro (auditoria)
   tier: Tier[] = []
-  stills: Still[] = STILLS.map((s) => ({ frame: s.frame }))
+  // em pé, o repouso da sala vem inteiro (2720 px): a câmera faz uma panorâmica da oliveira à escada
+  stills: Still[] = STILLS.map((s) => ({ frame: s.frame, full: s.name === 'kf03' }))
   blankFrames = 0
   frame = 1
   prevFrame = 1
@@ -65,6 +81,7 @@ export class Film {
   // Cortina da T1: o quadro `top` (congelado, com câmera própria) fica por cima do filme acima de uma
   // linha que sobe da base ao topo da tela. p = 0: só o `top`; p = 1: só o filme.
   wipe: { top: number; p: number; feather: number; cam?: Camera } = { top: 0, p: 0, feather: 22 }
+  mask?: Mask
   dpr = 1
   w = 0
   h = 0
@@ -73,6 +90,7 @@ export class Film {
   drawn = { a: -1, b: -1, t: 0, still: -1, stillAlpha: 0, top: -1, file: '' }
   step: number
   portrait: boolean
+  previewLog: [number, number][] = [] // [ms, quadro] de cada quadro desenhado com a prévia de 400 px
   vel = 0 // quadros/s (suavizada): orienta o pré-carregamento
   private velT = 0
   private velF = 1
@@ -187,7 +205,7 @@ export class Film {
       if ('atlas' in t) img.src = P.file
       else if ('still' in t) {
         const s = STILLS[t.still]
-        img.src = this.portrait ? s.portrait.file : s.file
+        img.src = this.portrait && !this.stills[t.still].full ? s.portrait.file : s.file
       } else {
         crop = t.tier === Tier.Full && this.portrait
         img.src = crop ? `${PT.dir}/${pad(t.i)}.webp` : t.tier === Tier.Full ? src(t.i, mobile) : src(t.i, true)
@@ -200,7 +218,7 @@ export class Film {
           } else if ('still' in t) {
             const s = STILLS[t.still]
             this.stills[t.still].img = img
-            this.stills[t.still].crop = this.portrait ? { x: s.portrait.x, y: 0, w: s.portrait.w, h: FRAME_H } : undefined
+            this.stills[t.still].crop = this.portrait && !this.stills[t.still].full ? { x: s.portrait.x, y: 0, w: s.portrait.w, h: FRAME_H } : undefined
             this.dirty = true
           } else {
             set(t.i, img, t.tier)
@@ -238,7 +256,7 @@ export class Film {
   }
 
   /** Quadro carregado mais próximo numa direção, sem sair do trecho; -1 se não houver. */
-  private nearest(f: number, dir: -1 | 1, minTier: Tier = Tier.Preview, maxDist = Infinity): number {
+  nearest(f: number, dir: -1 | 1, minTier: Tier = Tier.Preview, maxDist = Infinity): number {
     const i0 = dir < 0 ? Math.floor(f) : Math.ceil(f)
     const k = segOf[Math.min(FRAME_COUNT, Math.max(1, Math.round(f)))]
     for (let i = i0; i >= 1 && i <= FRAME_COUNT && Math.abs(i - i0) <= maxDist; i += dir) {
@@ -275,13 +293,13 @@ export class Film {
   }
 
   /** Retângulo do quadro na tela (px CSS), em cover. Usado também para alinhar camadas DOM. */
-  rect(cam: Camera = this.cam) {
+  rect(cam: Camera = this.cam, frame = this.frame) {
     const s = Math.max(this.w / FRAME_W, this.h / FRAME_H) * cam.zoom
     const w = FRAME_W * s
     const h = FRAME_H * s
     // em pé, a câmera segue o centro do recorte (o assunto) quadro a quadro
     const follow = this.portrait && !cam.free
-    const fx = follow ? this.portraitFx(this.frame) : cam.fx
+    const fx = follow ? this.portraitFx(frame) : cam.fx
     const sx = follow ? 0.5 : cam.sx
     let x = sx * this.w - fx * w
     let y = cam.sy * this.h - cam.fy * h
@@ -313,7 +331,7 @@ export class Film {
     const c = this.cam
     const wp = this.wipe
     const wc = wp.cam
-    const key = `${this.frame.toFixed(3)}|${c.zoom}|${c.fx}|${c.fy}|${c.sx}|${c.sy}|${c.bg}|${c.clamp}|${c.free}|${wp.top}|${wp.p.toFixed(4)}|${wc ? `${wc.zoom}|${wc.fx}|${wc.fy}|${wc.sx}|${wc.sy}` : ''}`
+    const key = `${this.frame.toFixed(3)}|${c.zoom}|${c.fx}|${c.fy}|${c.sx}|${c.sy}|${c.bg}|${c.clamp}|${c.free}|${wp.top}|${wp.p.toFixed(4)}|${wc ? `${wc.zoom}|${wc.fx}|${wc.fy}|${wc.sx}|${wc.sy}` : ''}|${c.edge ?? ''}|${this.mask ? this.mask.top + this.mask.key : ''}`
     if (!this.dirty && key === this.last) return
     this.last = key
     this.dirty = false
@@ -342,6 +360,7 @@ export class Film {
       this.draw(this.atlas, r, this.atlasRect(pv))
     }
     this.drawFrame(a, r)
+    if (this.rects[a] && this.previewLog.length < 5000) this.previewLog.push([now, a])
     // mistura com o vizinho só com scroll lento (com scroll rápido o movimento já esconde o salto)
     const speed = Math.abs(this.frame - this.prevFrame)
     this.prevFrame = this.frame
@@ -367,9 +386,43 @@ export class Film {
       ctx.globalAlpha = 1
     }
 
+    // Borda direita esmaecida (hero): a base da maquete é cortada pela borda do vídeo; em vez do corte
+    // seco, o quadro some no gesso antes do painel de elevador
+    if (c.edge !== undefined && c.edge < this.w) {
+      const e = c.edge
+      const [r0, g0, b0] = [1, 3, 5].map((k) => parseInt(c.bg.slice(k, k + 2), 16))
+      const gr = ctx.createLinearGradient(e - EDGE_FEATHER, 0, e, 0)
+      gr.addColorStop(0, `rgba(${r0},${g0},${b0},0)`)
+      gr.addColorStop(1, c.bg)
+      ctx.fillStyle = gr
+      ctx.fillRect(e - EDGE_FEATHER, 0, EDGE_FEATHER, this.h)
+      ctx.fillStyle = c.bg
+      ctx.fillRect(e, 0, this.w - e, this.h)
+    }
+
+    // Máscara (T2, T3, montante): o quadro congelado por cima, na região da máscara. No celular nem
+    // todo quadro é baixado: usa o carregado mais próximo para trás, sem sair do trecho.
+    let top = -1
+    const m = this.mask
+    if (m && m.top > 0) {
+      const ti = this.nearest(m.top, -1)
+      if (ti > 0) {
+        top = ti
+        const rt = this.rect(c, ti)
+        ctx.save()
+        ctx.beginPath()
+        m.path(ctx, this.w, this.h)
+        ctx.clip('evenodd')
+        ctx.fillStyle = c.bg
+        ctx.fillRect(0, 0, this.w, this.h)
+        this.drawFrame(ti, rt)
+        ctx.restore()
+      }
+      m.after?.(ctx, this.w, this.h)
+    }
+
     // Cortina da T1: o quadro congelado por cima, acima da linha, com a borda esfumada. Usa a imagem
     // de repouso dele (2720 px) quando já chegou; a câmera é a própria da cortina.
-    let top = -1
     const ts = this.stills.find((x) => x.frame === wp.top && x.img)
     if (wp.top > 0 && wp.p < 1 && (ts || this.imgs[wp.top])) {
       top = wp.top
