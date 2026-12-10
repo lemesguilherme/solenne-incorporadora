@@ -5,7 +5,8 @@
 //    passo tudo o que o canvas desenhou: o quadro, o vizinho misturado, a imagem de repouso e o quadro
 //    congelado da cortina (T1). Nenhum pode vir de um fantasma, e nenhuma mistura pode atravessar um
 //    corte (misturar os dois lados de um corte recriaria o fantasma).
-// Uso: node scripts/check_ghosts.mjs   (sai com código 1 se falhar)
+// Uso: node scripts/check_ghosts.mjs [--url=https://…]   (sai com código 1 se falhar; com --url, testa a
+// URL publicada em vez do servidor local)
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -53,14 +54,16 @@ const PROFILES = [
   { key: 'desktop 1440×900', viewport: { width: 1440, height: 900 }, dpr: 1, mobile: false },
   { key: 'celular em pé 390×844', viewport: { width: 390, height: 844 }, dpr: 2, mobile: true },
 ]
-const server = await createServer({ server: { port: 5198, strictPort: true }, logLevel: 'warn' })
-await server.listen()
+const remote = (process.argv.find((a) => a.startsWith('--url=')) ?? '').slice(6).replace(/\/$/, '')
+const server = remote ? null : await createServer({ server: { port: 5198, strictPort: true }, logLevel: 'warn' })
+await server?.listen()
+const base = remote || 'http://localhost:5198'
 const browser = await chromium.launch()
 console.log('2) Tela (scroll do começo ao fim)')
 for (const p of PROFILES) {
   const page = await browser.newPage({ viewport: p.viewport, deviceScaleFactor: p.dpr, isMobile: p.mobile, hasTouch: p.mobile })
   page.on('pageerror', (e) => fail(`pageerror ${e.message}`))
-  await page.goto('http://localhost:5198/?rec=1&drive=1')
+  await page.goto(`${base}/?rec=1&drive=1`)
   await page.waitForFunction(() => window.__rec && window.__film)
   await page.evaluate(() => window.__rec.ready)
   // passo fino (0,25 vh) em tudo: os cortes e a cortina passam em poucos vh
@@ -87,6 +90,6 @@ for (const p of PROFILES) {
   await page.close()
 }
 await browser.close()
-await server.close()
+await server?.close()
 console.log(fails ? `\nFALHOU: ${fails} problema(s)` : '\nOK: nenhum quadro com fantasma aparece, nenhuma mistura atravessa um corte')
 process.exit(fails ? 1 : 0)

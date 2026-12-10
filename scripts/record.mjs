@@ -7,7 +7,7 @@
 //            gaveta na base, panorâmica da sala), não o desktop dentro de uma moldura
 // 3. ffmpeg: libx264, CRF 17, preset slow, yuv420p, faststart
 // Flags: --keep (mantém os PNGs), --encode (só codifica, reaproveitando os PNGs),
-//        --only=16x9|9x16
+//        --only=16x9|9x16, --url=https://… (grava a versão publicada em vez do build local)
 import { preview } from 'vite'
 import { chromium } from 'playwright'
 import { execFileSync } from 'node:child_process'
@@ -21,6 +21,7 @@ const args = process.argv.slice(2)
 const keep = args.includes('--keep')
 const encodeOnly = args.includes('--encode')
 const only = (args.find((a) => a.startsWith('--only=')) ?? '').slice(7)
+const remote = (args.find((a) => a.startsWith('--url=')) ?? '').slice(6).replace(/\/$/, '')
 const PROFILES = [
   { key: '16x9', ctx: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
   { key: '9x16', ctx: { viewport: { width: 432, height: 768 }, deviceScaleFactor: 2.5, isMobile: true, hasTouch: true } },
@@ -34,7 +35,8 @@ try {
 }
 
 if (!encodeOnly) {
-  const server = await preview({ preview: { port: 4321, strictPort: true }, logLevel: 'warn' })
+  const server = remote ? null : await preview({ preview: { port: 4321, strictPort: true }, logLevel: 'warn' })
+  const base = remote || 'http://localhost:4321'
   const browser = await chromium.launch({ args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization'] })
   try {
     // os dois perfis em paralelo (cada um na sua aba)
@@ -45,7 +47,7 @@ if (!encodeOnly) {
         mkdirSync(dir, { recursive: true })
         const page = await browser.newPage(p.ctx)
         page.on('pageerror', (e) => console.error(p.key, 'pageerror', e.message))
-        await page.goto('http://localhost:4321/?rec=1&drive=1')
+        await page.goto(`${base}/?rec=1&drive=1`)
         await page.waitForFunction(() => window.__rec)
         await page.evaluate(() => window.__rec.ready)
         await page.evaluate(() => document.fonts.ready)
@@ -66,7 +68,7 @@ if (!encodeOnly) {
     )
   } finally {
     await browser.close()
-    await new Promise((r) => server.httpServer.close(r))
+    if (server) await new Promise((r) => server.httpServer.close(r))
   }
 }
 
