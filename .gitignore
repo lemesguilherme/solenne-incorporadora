@@ -1,0 +1,52 @@
+# Dependências e build
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.tmp
+*.bak
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Deploy
+.vercel/
+
+# Saídas locais (screenshots, pranchas, vídeos de teste, quadros de gravação)
+out/
+test-results/
+playwright-report/
+
+# Intermediários do pipeline de assets
+scripts/.cache/
+
+# Fontes dos assets: os vídeos e imagens originais não são versionados.
+# O site só lê public/ (os quadros já processados); veja "npm run assets" no README.
+assets/
+
+# Material de referência de terceiros (direitos autorais)
+referencias/
