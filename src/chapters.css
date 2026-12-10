@@ -872,24 +872,24 @@ button.link {
   .spot.is-now .spot__dot::before {
     background: var(--ambar);
   }
-  /* lazer: os itens entram numa ficha na base */
+  /* lazer: cada item é um degrau na base; o seguinte entra por cima do anterior, como a escada */
   .amen {
     position: fixed;
     left: 14px;
     right: 14px;
     bottom: calc(14px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 6px;
     margin: 0;
-    padding: 4px 14px;
-    border-radius: 14px;
-    background: var(--linho);
-    box-shadow: 0 -6px 24px rgba(28, 25, 21, 0.12);
   }
   .amen__i {
-    padding: 9px 0;
+    padding: 11px 14px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--linho);
+    box-shadow: 0 4px 16px rgba(28, 25, 21, 0.12);
     font-size: 15px;
-  }
-  .amen__i:first-child {
-    border-top: 0;
   }
   .s-roof__inner {
     top: calc(80px + 3vh);
