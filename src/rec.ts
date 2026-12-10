@@ -5,13 +5,35 @@ import { TOTAL } from './timeline'
 
 // Modo gravação (?rec=1): scroll determinístico em função do tempo.
 // Cada ponto é [segundo, posição em vh]; dois pontos com o mesmo vh = pausa. Entre pontos, sine.inOut.
-// (Etapa 1: hero, T1 e obra; os demais capítulos entram quando forem desenhados.)
+// Ritmo: ~30–40 vh/s nos trechos em movimento e uma pausa curta em cada repouso para o texto assentar.
 export const REC_POINTS: [number, number][] = [
   [0, 0], // intro do hero
   [2.8, 0], // hero segura depois que a intro assenta
   [6.2, 150], // maquete gira, título sai, a torre sobe (T1)
   [8.6, 232], // números
   [10.0, 236], // repouso na torre (keyframe 02)
+  [11.6, 258], // seletor entra (garden)
+  [12.6, 262],
+  [13.8, 292], // tipo: o 12º acende
+  [15.0, 294],
+  [16.2, 326], // cobertura
+  [17.2, 330],
+  [20.0, 390], // o drone se aproxima com a faixa presa à torre
+  [21.8, 420], // T2: o pavimento se abre
+  [24.2, 466], // cobertura duplex
+  [25.6, 474],
+  [28.2, 540], // travessia do vidro
+  [29.4, 560], // montante
+  [32.4, 640], // a sala assenta; hotspots entram
+  [35.4, 668], // (em pé: panorâmica da oliveira à escada)
+  [36.8, 700],
+  [38.6, 760], // cruza a sala
+  [40.2, 790], // T3: óculo
+  [43.8, 872], // subida com os itens de lazer
+  [45.0, 876],
+  [48.4, 990], // rooftop à noite
+  [50.0, 1002], // título e CTA
+  [52.0, 1004],
 ]
 export const INTRO_DUR = 1.5
 export const REC_DURATION = REC_POINTS[REC_POINTS.length - 1][0]
