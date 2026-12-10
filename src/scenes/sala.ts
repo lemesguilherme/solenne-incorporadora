@@ -190,6 +190,7 @@ export function sala(ctx: Ctx) {
 
   // Pontos: entram escalonados, saem juntos quando a câmera volta a andar
   const IN = 3.5
+  let panning = false
   ctx.on((v) => {
     const vis = v >= SHOW && v < S.to + 6
     list.style.visibility = vis ? 'visible' : 'hidden'
@@ -207,7 +208,12 @@ export function sala(ctx: Ctx) {
         const fx =
           v < P1 ? f0 + (0.17 - f0) * inOut((v - P0) / (P1 - P0)) : v < P2 ? 0.17 + (0.72 - 0.17) * inOut((v - P1) / (P2 - P1)) : 0.72 + (f0 - 0.72) * inOut((v - P2) / (S.to - P2))
         Object.assign(film.cam, { free: true, fx, sx: 0.5 })
-      } else if (film.cam.free && v >= S.from && v < S.to + 20) Object.assign(film.cam, { free: false, fx: 0.5, sx: 0.5 })
+        panning = true
+      } else if (panning) {
+        // fora do repouso (inclusive num salto do scroll): a câmera volta a seguir o recorte
+        Object.assign(film.cam, { free: false, fx: 0.5, sx: 0.5 })
+        panning = false
+      }
     }
     if (!vis) return
     const out = clamp01((v - (S.to - 4)) / 8)
