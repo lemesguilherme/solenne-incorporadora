@@ -476,7 +476,7 @@ button.link {
   position: absolute;
   left: 50%;
   top: clamp(96px, 13vh, 150px);
-  width: min(90vw, 900px);
+  width: min(90vw, 1240px);
   transform: translateX(-50%);
   text-align: center;
   color: var(--linho);
