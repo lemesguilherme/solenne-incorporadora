@@ -36,6 +36,7 @@ export const REC_POINTS: [number, number][] = [
   [52.0, 1004],
 ]
 export const INTRO_DUR = 1.5
+const INTRO_LEAD = 0.35
 export const REC_DURATION = REC_POINTS[REC_POINTS.length - 1][0]
 
 const ease = gsap.parseEase('sine.inOut')
@@ -58,7 +59,8 @@ type Opts = { st: ScrollTrigger; intro: gsap.core.Timeline; film: Film; ready: P
 export function setupRec({ st, intro, film, ready }: Opts) {
   const toY = (vh: number) => st.start + (vh / TOTAL) * (st.end - st.start)
   const seek = (t: number) => {
-    intro.progress(Math.min(1, t / INTRO_DUR))
+    // o vídeo abre com as linhas do título já subindo (o primeiro quadro nunca é a parede vazia)
+    intro.progress(Math.min(1, (t + INTRO_LEAD) / INTRO_DUR))
     window.scrollTo(0, toY(vhAt(t)))
     ScrollTrigger.update()
     film.dirty = true
