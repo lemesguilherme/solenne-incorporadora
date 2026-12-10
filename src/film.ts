@@ -60,6 +60,10 @@ export type Mask = {
   path: (g: CanvasRenderingContext2D, w: number, h: number) => void
   after?: (g: CanvasRenderingContext2D, w: number, h: number) => void
   key: string
+  // o quadro congelado pode crescer em volta de um ponto da tela (a câmera entrando pela abertura)
+  scale?: number
+  ox?: number
+  oy?: number
 }
 
 export class Film {
@@ -415,6 +419,11 @@ export class Film {
         ctx.clip('evenodd')
         ctx.fillStyle = c.bg
         ctx.fillRect(0, 0, this.w, this.h)
+        if (m.scale && m.scale !== 1) {
+          ctx.translate(m.ox ?? 0, m.oy ?? 0)
+          ctx.scale(m.scale, m.scale)
+          ctx.translate(-(m.ox ?? 0), -(m.oy ?? 0))
+        }
         this.drawFrame(ti, rt)
         ctx.restore()
       }

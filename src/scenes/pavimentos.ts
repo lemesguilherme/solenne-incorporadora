@@ -5,6 +5,7 @@ import gen from '../generated.json'
 import { at } from '../timeline'
 import { lines } from './hero'
 import { suggestTipo } from '../visit'
+import { bronzeRim, innerShadow, recede } from './aperture'
 
 // Pavimentos: o filme fica parado no keyframe 02 (a torre inteira, nítida) e o seletor Garden / Tipo /
 // Cobertura acende a faixa dos andares na torre. O scroll passa pelos três estados; as abas levam o
@@ -117,7 +118,8 @@ const quad = (film: Film, f: number, y0: number, y1: number): Pt[] => [
 ]
 const pts = (q: Pt[]) => q.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
-const inOut = gsap.parseEase('power2.inOut')
+// a abertura acelera no meio: a borda nunca fica parada no meio da tela
+const inOut = gsap.parseEase('power3.inOut')
 
 export function pavimentos(ctx: Ctx) {
   const { tl, film, reduced } = ctx
@@ -271,10 +273,21 @@ export function pavimentos(ctx: Ctx) {
         [film.w + m, film.h + m],
         [-m, film.h + m],
       ]
-      const q = src.map(([x, y], k) => [x + (dst[k][0] - x) * p, y + (dst[k][1] - y) * p] as Pt)
+      // a torre de fora cresce em volta da faixa (a câmera entra pela abertura); a faixa vai junto
+      const ox = src.reduce((a, c) => a + c[0], 0) / 4
+      const oy = src.reduce((a, c) => a + c[1], 0) / 4
+      const zs = 1 + 0.35 * p
+      const q = src.map(([x, y], k) => {
+        const sx = ox + (x - ox) * zs
+        const sy = oy + (y - oy) * zs
+        return [sx + (dst[k][0] - sx) * p, sy + (dst[k][1] - sy) * p] as Pt
+      })
       film.mask = {
         owner: 'T2',
         top: ti,
+        scale: zs,
+        ox,
+        oy,
         key: q.map((c) => c.map((n) => n.toFixed(1)).join(',')).join(';'),
         path: (g, w, h) => {
           g.rect(0, 0, w, h)
@@ -282,17 +295,18 @@ export function pavimentos(ctx: Ctx) {
           for (let k = 1; k < 4; k++) g.lineTo(q[k][0], q[k][1])
           g.closePath()
         },
-        after: (g) => {
-          g.save()
-          g.globalAlpha = 1 - p
-          g.strokeStyle = '#e7b16e'
-          g.lineWidth = 1.5
-          g.beginPath()
-          g.moveTo(q[0][0], q[0][1])
-          for (let k = 1; k < 4; k++) g.lineTo(q[k][0], q[k][1])
-          g.closePath()
-          g.stroke()
-          g.restore()
+        // a abertura tem espessura: filete de bronze, sombra para dentro e o lado de fora recuando.
+        // Tudo some perto do fim, quando a borda já saiu da tela.
+        after: (g, w, h) => {
+          const trace = (c: CanvasRenderingContext2D) => {
+            c.moveTo(q[0][0], q[0][1])
+            for (let k = 1; k < 4; k++) c.lineTo(q[k][0], q[k][1])
+            c.closePath()
+          }
+          const fade = 1 - clamp01((p - 0.8) / 0.2)
+          recede(g, trace, w, h, 0.28 * Math.sin(Math.PI * Math.min(1, p * 1.25)))
+          innerShadow(g, trace, w, h, 10 + 26 * p, `rgba(24,16,8,${0.55 * fade})`)
+          bronzeRim(g, trace, fade)
         },
       }
     } else if (film.mask?.owner === 'T2') film.mask = undefined

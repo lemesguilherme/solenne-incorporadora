@@ -3,6 +3,7 @@ import type { Ctx } from '../main'
 import { seg } from '../film'
 import { at } from '../timeline'
 import { lines } from './hero'
+import { innerShadow, plasterRim, recede } from './aperture'
 
 // Lazer: a câmera cruza a sala (c3 1→49) e, em vez da dissolução sala→escada da fonte (c3 50–63, com
 // a luminária e a claraboia em dobro), vem a T3, "óculo": a claraboia do último quadro da sala cresce
@@ -26,7 +27,8 @@ const SKY: [number, number][] = [
   [745, 106],
 ]
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
-const inOut = gsap.parseEase('power2.inOut')
+// o óculo acelera no meio: a borda nunca fica parada no meio da tela
+const inOut = gsap.parseEase('power3.inOut')
 
 /** quadrilátero com cantos arredondados (raio r, limitado pela metade do lado mais curto) */
 function roundQuad(g: CanvasRenderingContext2D, q: [number, number][], r: number) {
@@ -68,29 +70,36 @@ export function lazer(ctx: Ctx) {
       [film.w + m, film.h + m],
       [-m, film.h + m],
     ]
+    // a sala de fora cresce em volta do óculo (a câmera sobe por ele); o óculo vai junto
+    const ox = r.x + (SKY.reduce((a, c) => a + c[0], 0) / 4) * r.s
+    const oy = r.y + (SKY.reduce((a, c) => a + Math.max(0, c[1]), 0) / 4) * r.s
+    const zs = 1 + 0.3 * p
     const q = SKY.map(([x, y], k) => {
-      const sx = r.x + x * r.s
-      const sy = r.y + y * r.s
+      const sx = ox + (r.x + x * r.s - ox) * zs
+      const sy = oy + (r.y + y * r.s - oy) * zs
       return [sx + (dst[k][0] - sx) * p, sy + (dst[k][1] - sy) * p] as [number, number]
     })
     const rad = 26 * r.s * (1 - p)
     film.mask = {
       owner: 'T3',
       top: ti,
+      scale: zs,
+      ox,
+      oy,
       key: q.map((c) => c.map((n) => n.toFixed(1)).join(',')).join(';') + rad.toFixed(1),
       path: (g, w, h) => {
         g.rect(0, 0, w, h)
         roundQuad(g, q, rad)
       },
-      after: (g) => {
-        g.save()
-        g.globalAlpha = 0.9 * (1 - p)
-        g.strokeStyle = '#e7b16e'
-        g.lineWidth = 1.5
-        g.beginPath()
-        roundQuad(g, q, rad)
-        g.stroke()
-        g.restore()
+      // a borda é o próprio aro branco da claraboia: largo, claro, iluminado de cima, e faz sombra
+      // para dentro; a sala em volta recua enquanto o óculo cresce
+      after: (g, w, h) => {
+        const trace = (c: CanvasRenderingContext2D) => roundQuad(c, q, rad)
+        const fade = 1 - clamp01((p - 0.78) / 0.22)
+        const ys = q.map((c) => c[1])
+        recede(g, trace, w, h, 0.22 * Math.sin(Math.PI * Math.min(1, p * 1.25)), '40,32,22')
+        innerShadow(g, trace, w, h, 8 + 22 * p, `rgba(60,44,28,${0.45 * fade})`)
+        plasterRim(g, trace, (4 + 10 * (1 - p)) * r.s, Math.min(...ys), Math.max(...ys), fade)
       },
     }
   })
