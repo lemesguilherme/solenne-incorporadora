@@ -52,8 +52,8 @@ todo o scroll.
 
 ### Emendas e imagens-chave
 
-O último quadro de cada vídeo deveria ser igual ao primeiro do seguinte, mas foi gerado de novo,
-deslocado em menos de um pixel e com outro tom. O quadro repetido sai. Os primeiros quadros do vídeo
+O último quadro de cada vídeo deveria ser igual ao primeiro do seguinte, mas não bate exatamente
+com ele: fica deslocado em menos de um pixel e com outro tom. O quadro repetido sai. Os primeiros quadros do vídeo
 seguinte são alinhados ao anterior e corrigidos no tom, e as duas correções somem aos poucos.
 
 As imagens-chave são os mesmos quadros dos pontos de repouso, mais nítidas, mas com outra cor. Trocar uma
@@ -100,7 +100,7 @@ npm run build      # versão de produção em dist/
 npm run preview
 ```
 
-Os quadros já processados estão em `public/`. Para gerá-los de novo a partir dos vídeos originais (que
+Os quadros já processados estão em `public/`. Para refazer o processamento a partir dos vídeos originais (que
 não estão no repositório), use `npm run assets` (Python 3.10+ com numpy, opencv-python e pillow, mais o
 ffmpeg).
 
