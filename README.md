@@ -26,10 +26,35 @@ Verificações (Playwright):
 
 ```bash
 node scripts/check_ghosts.mjs     # nenhum quadro com fantasma aparece; nenhuma mistura atravessa um corte
+node scripts/check_contrast.mjs   # AA de todo texto visível (menu, painel, textos sobre o filme) a cada 10 vh
 node scripts/audit_res.mjs        # ampliação efetiva por capítulo e por tela
-node scripts/shots.mjs            # capturas de revisão em out/
+node scripts/shot_reduced.mjs     # prefers-reduced-motion: seções estáticas, seletor funcionando
+node scripts/pranchas.mjs         # uma prancha por capítulo em out/ (desktop e celular)
 python -X utf8 scripts/prancha_emendas.py   # prancha antes/depois de cada emenda em out/
+
+npm run build
+node scripts/check_ui.mjs         # toques reais (CDP) no celular e teclado no desktop: elevador, abas, hotspots, formulário
+node scripts/perf.mjs --gpu [--mobile]      # fps rolando o filme inteiro (celular com CPU 4× mais lenta)
+node scripts/preload_time.mjs [--mobile]    # tempo do preloader com rede emulada (10 Mbps, 40 ms)
+node scripts/touch_perf.mjs       # passadas de dedo reais: fps, capítulos por passada, pousos
+npm run record                    # out/reel_16x9.mp4 e out/reel_9x16.mp4 (60 fps, CRF 17)
 ```
+
+## Capítulos e transições
+
+| Capítulo | O que acontece | Corte escondido |
+| --- | --- | --- |
+| Maquete | hero parado, título por tempo | — |
+| A obra | T1, "linha de obra": a torre sobe por baixo da maquete | c1 57–92 |
+| Pavimentos | seletor Garden / Tipo / Cobertura sobre o keyframe 02; a faixa acende na torre e segue o drone (rastreio em `scripts/track.py`). T2, "o pavimento se abre": a faixa da cobertura cresce até a tela cheia | c2 31–43 |
+| Cobertura | a chegada do drone; o montante do caixilho passa na frente da câmera | c2 106–117 |
+| Sala | hotspots de ambientes e acabamentos (no celular, panorâmica e gaveta) | — |
+| Lazer | T3, "óculo": a claraboia cresce até a tela cheia; um item de lazer por degrau | c3 50–63 |
+| Rooftop | a UI troca seca para a noite; título, CTA e o formulário de visita logo abaixo | — |
+
+As três transições usam a mesma máscara do motor (`Film.mask`): um quadro congelado de antes do corte
+fica por cima, numa região que se abre, e o filme de depois do corte aparece por dentro. As duas
+imagens nunca se misturam.
 
 ## Como o filme é montado (`scripts/build_frames.py`)
 
