@@ -1,21 +1,25 @@
 // Pranchas de revisão: uma por capítulo e por perfil, com os momentos-chave lado a lado.
 //   out/prancha_<capítulo>_desktop.jpg (1440 × 900) e out/prancha_<capítulo>_mobile.jpg (390 × 844 @2)
 // Modo gravação (posição determinística), com todos os quadros carregados.
-// Uso: node scripts/pranchas.mjs [--only=desktop|mobile]
+// Uso: node scripts/pranchas.mjs [--only=desktop|mobile] [--ch=3,4,5,6]
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
 const only = (process.argv.find((a) => a.startsWith('--only=')) ?? '').slice(7)
+const chapters = (process.argv.find((a) => a.startsWith('--ch=')) ?? '').slice(5).split(',').filter(Boolean)
 // vh de cada momento (timeline em src/timeline.ts)
 const CHAPTERS = {
   '1-maquete': [0, 40, 70, 90],
   '2-obra': [110, 130, 150, 200, 236],
-  '3-pavimentos': [262, 292, 326, 360, 384, 398, 406, 414],
-  '4-cobertura': [440, 470, 520, 544, 548, 552, 556],
-  '5-sala': [580, 600, 628, 652, 672, 690],
-  '6-lazer': [730, 762, 770, 778, 786, 830, 872],
+  // T2 de 390 a 420: os quadros do meio da abertura
+  '3-pavimentos': [262, 292, 326, 370, 394, 400, 404, 408, 412, 418],
+  // montante de 546 a 560
+  '4-cobertura': [440, 470, 520, 547, 550, 553, 556, 559],
+  '5-sala': [590, 628, 640, 652, 664, 690],
+  // T3 de 760 a 790
+  '6-lazer': [740, 764, 770, 774, 778, 782, 788, 830, 872],
   '7-rooftop': [910, 950, 980, 1004],
 }
 const PROFILES = [
@@ -34,6 +38,7 @@ for (const p of PROFILES) {
   await page.waitForFunction(() => window.__rec && window.__film)
   await page.evaluate(() => window.__rec.ready)
   for (const [name, vhs] of Object.entries(CHAPTERS)) {
+    if (chapters.length && !chapters.some((c) => name.startsWith(c))) continue
     const files = []
     for (const v of vhs) {
       await page.evaluate((x) => window.__rec.seekVh(x), v)
@@ -54,7 +59,7 @@ for (const p of PROFILES) {
     const layout = Array.from({ length: n }, (_, i) => `${i % cols ? Array.from({ length: i % cols }, () => 'w0').join('+') : 0}_${Math.floor(i / cols) ? Array.from({ length: Math.floor(i / cols) }, () => 'h0').join('+') : 0}`).join('|')
     const out = `out/prancha_${name}_${p.key}.jpg`
     execFileSync('ffmpeg', ['-v', 'error', '-y', ...inputs, '-filter_complex', `${scaled}${pad};${cells}xstack=inputs=${n}:layout=${layout}:fill=white`, '-frames:v', '1', '-q:v', '3', out])
-    files.forEach((f) => rmSync(f))
+    if (!process.argv.includes("--keep")) files.forEach((f) => rmSync(f))
     console.log(out)
   }
   await page.close()
