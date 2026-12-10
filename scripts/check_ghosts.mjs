@@ -1,0 +1,92 @@
+// Os quadros com fantasma da fonte (maquete e torre sobrepostas etc.) nunca podem aparecer na tela.
+// 1) Arquivos: nenhum quadro publicado (public/frames*, stills) vem de um trecho com fantasma.
+// 2) Tela: percorre o filme inteiro no scroll (modo gravação, posição determinística, com a mistura
+//    de vizinhos sempre ligada, que é o pior caso), no desktop e no celular em pé, e confere a cada
+//    passo tudo o que o canvas desenhou: o quadro, o vizinho misturado, a imagem de repouso e o quadro
+//    congelado da cortina (T1). Nenhum pode vir de um fantasma, e nenhuma mistura pode atravessar um
+//    corte (misturar os dois lados de um corte recriaria o fantasma).
+// Uso: node scripts/check_ghosts.mjs   (sai com código 1 se falhar)
+import { createServer } from 'vite'
+import { chromium } from 'playwright'
+import { readFileSync, readdirSync } from 'node:fs'
+
+const gen = JSON.parse(readFileSync('src/generated.json', 'utf8'))
+// os trechos com fantasma vêm do próprio pipeline (scripts/build_frames.py, GHOSTS)
+const py = readFileSync('scripts/build_frames.py', 'utf8')
+const GHOSTS = {}
+for (const m of py.match(/GHOSTS = \{([^}]+)\}/)[1].matchAll(/"(c\d)": \[([^\]]*)\]/g)) {
+  GHOSTS[m[1]] = [...m[2].matchAll(/\((\d+), (\d+)\)/g)].map((x) => [+x[1], +x[2]])
+}
+const src = [] // quadro do site (1-based) → [vídeo, quadro da fonte]
+const group = []
+let g = 0
+for (const s of gen.frames.segments) {
+  if (s.cut) g++
+  for (let n = s.src[0], i = s.from; i <= s.to; n++, i++) (src[i] = [s.video, n]), (group[i] = g)
+}
+const isGhost = (i) => {
+  const [v, n] = src[i]
+  return GHOSTS[v].some(([a, b]) => n >= a && n <= b)
+}
+let fails = 0
+const fail = (msg) => {
+  fails++
+  if (fails <= 30) console.log('  ✖', msg)
+}
+
+console.log('Trechos com fantasma:', JSON.stringify(GHOSTS))
+console.log('1) Arquivos publicados')
+for (const dir of ['frames', 'frames-m', 'frames-mp']) {
+  const files = readdirSync(`public/${dir}`).filter((f) => f.endsWith('.webp'))
+  for (const f of files) {
+    const i = parseInt(f, 10)
+    if (!src[i]) fail(`${dir}/${f} não está no mapa`)
+    else if (isGhost(i)) fail(`${dir}/${f} vem de ${src[i].join('/')}, um quadro com fantasma`)
+  }
+  console.log(`   ${dir}: ${files.length} arquivos, nenhum de fantasma? ${fails === 0 ? 'sim' : 'NÃO'}`)
+}
+for (const s of gen.stills) if (isGhost(s.frame)) fail(`repouso ${s.name} vem de um fantasma`)
+
+const tl = readFileSync('src/timeline.ts', 'utf8')
+const TOTAL = +tl.match(/TOTAL = (\d+)/)[1]
+const PROFILES = [
+  { key: 'desktop 1440×900', viewport: { width: 1440, height: 900 }, dpr: 1, mobile: false },
+  { key: 'celular em pé 390×844', viewport: { width: 390, height: 844 }, dpr: 2, mobile: true },
+]
+const server = await createServer({ server: { port: 5198, strictPort: true }, logLevel: 'warn' })
+await server.listen()
+const browser = await chromium.launch()
+console.log('2) Tela (scroll do começo ao fim)')
+for (const p of PROFILES) {
+  const page = await browser.newPage({ viewport: p.viewport, deviceScaleFactor: p.dpr, isMobile: p.mobile, hasTouch: p.mobile })
+  page.on('pageerror', (e) => fail(`pageerror ${e.message}`))
+  await page.goto('http://localhost:5198/?rec=1&drive=1')
+  await page.waitForFunction(() => window.__rec && window.__film)
+  await page.evaluate(() => window.__rec.ready)
+  // passo fino (0,25 vh) em tudo: os cortes e a cortina passam em poucos vh
+  const seen = await page.evaluate(async (total) => {
+    const out = []
+    for (let v = 0; v <= total; v += 0.25) {
+      window.__rec.seekVh(v)
+      const d = window.__film.drawn
+      out.push([v, d.a, d.b, d.still >= 0 && d.stillAlpha > 0.01 ? window.__film.stills[d.still].frame : -1, d.top])
+    }
+    return out
+  }, TOTAL)
+  const used = new Set()
+  for (const [v, a, b, st, top] of seen) {
+    for (const [i, what] of [[a, 'quadro'], [b, 'vizinho misturado'], [st, 'repouso'], [top, 'cortina']]) {
+      if (i < 1) continue
+      used.add(i)
+      if (isGhost(i)) fail(`${p.key} @${v}vh: ${what} ${i} vem de ${src[i].join('/')} (fantasma)`)
+    }
+    if (a > 0 && b > 0 && group[a] !== group[b]) fail(`${p.key} @${v}vh: mistura ${a}+${b} atravessa um corte`)
+    if (a > 0 && st > 0 && group[a] !== group[st]) fail(`${p.key} @${v}vh: repouso ${st} sobre ${a}, através de um corte`)
+  }
+  console.log(`   ${p.key}: ${seen.length} posições, ${used.size} quadros diferentes desenhados`)
+  await page.close()
+}
+await browser.close()
+await server.close()
+console.log(fails ? `\nFALHOU: ${fails} problema(s)` : '\nOK: nenhum quadro com fantasma aparece, nenhuma mistura atravessa um corte')
+process.exit(fails ? 1 : 0)

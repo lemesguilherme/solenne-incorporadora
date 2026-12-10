@@ -1,0 +1,487 @@
+/* Ourela, por Solenne. Cores medidas nos quadros do filme (docs/plano.md):
+   o gesso é o fundo do estúdio da maquete (achatado para este valor exato em build_frames.py). */
+:root {
+  --gesso: #d9d5cd;
+  --linho: #edece5;
+  --nanquim: #1c1915;
+  --grafite: #3a342d;
+  --cumaru: #724e2c;
+  --ambar: #e7b16e;
+  --hora: #0b1a2a;
+  --pad: clamp(20px, 5.6vw, 104px);
+  --sans: 'Instrument Sans', system-ui, sans-serif;
+  --serif: 'Bodoni Moda', 'Didot', Georgia, serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--gesso);
+  color: var(--nanquim);
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  font: 400 17px/1.5 var(--sans);
+  background: var(--gesso);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+body.is-loading {
+  overflow: hidden;
+}
+a {
+  color: inherit;
+}
+
+/* Títulos: Bodoni com o eixo óptico calculado por elemento (src/opsz.ts) para o traço fino nunca
+   ficar abaixo de ~1 px físico, o que faria o título cintilar durante as animações. */
+.display {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-optical-sizing: none;
+  font-variation-settings: 'opsz' var(--opsz, 24);
+  letter-spacing: -0.012em;
+  line-height: 1;
+  font-kerning: normal;
+}
+.display em {
+  font-style: italic;
+}
+/* Linhas do SplitText: só translação, numa camada própria (rasterizada uma vez, movida como imagem).
+   A máscara ganha folga em cima e embaixo para acentos, til e cedilha não serem cortados (com
+   line-height 1 eles saem da caixa da linha); a linha escondida desce 130% para sumir inteira. */
+.line {
+  will-change: transform;
+}
+.line-mask {
+  padding-block: 0.16em;
+  margin-block: -0.16em;
+}
+
+/* ---------- Preloader ---------- */
+.preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 28px;
+  background: var(--gesso);
+}
+.preloader__plan {
+  width: min(52vw, 260px);
+  height: auto;
+  stroke: var(--nanquim);
+  stroke-width: 1.2;
+  stroke-linecap: square;
+}
+.preloader__plan path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--p, 0));
+}
+.preloader__plan path:nth-child(2) {
+  stroke-dashoffset: calc(1 - clamp(0, var(--p, 0) * 1.4 - 0.2, 1));
+}
+.preloader__plan path:nth-child(3),
+.preloader__plan path:nth-child(4) {
+  stroke: var(--cumaru);
+  stroke-dashoffset: calc(1 - clamp(0, var(--p, 0) * 2 - 1, 1));
+}
+.preloader__label {
+  display: flex;
+  gap: 18px;
+  align-items: baseline;
+  margin: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--grafite);
+}
+.preloader__label .display {
+  font-size: 26px;
+  color: var(--nanquim);
+}
+
+/* ---------- UI fixa ---------- */
+.hud {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 22px var(--pad);
+  pointer-events: none;
+}
+.hud > * {
+  pointer-events: auto;
+}
+.brand {
+  text-decoration: none;
+  font-size: 27px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font: 500 14px/1 var(--sans);
+  text-decoration: none;
+  transition: background-color 0.25s, color 0.25s;
+}
+.pill:hover {
+  background: var(--nanquim);
+  color: var(--gesso);
+}
+
+/* Painel de elevador: botões de andar à direita */
+.elevator {
+  position: fixed;
+  right: calc(var(--pad) * 0.5);
+  top: 50%;
+  z-index: 20;
+  transform: translateY(-50%);
+}
+.elevator ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  list-style: none;
+  border: 1px solid rgba(28, 25, 21, 0.18);
+  border-radius: 10px;
+  background: rgba(237, 236, 229, 0.72);
+}
+.elevator button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(28, 25, 21, 0.35);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--nanquim);
+  font: 500 11px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.elevator button[aria-current] {
+  background: var(--nanquim);
+  color: var(--linho);
+  box-shadow: 0 0 0 3px rgba(231, 177, 110, 0.55);
+}
+.elevator__name {
+  position: absolute;
+  right: calc(100% + 14px);
+  white-space: nowrap;
+  font-size: 13px;
+  opacity: 0;
+  transform: translateX(6px);
+  transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none;
+}
+.elevator button:hover .elevator__name,
+.elevator button:focus-visible .elevator__name {
+  opacity: 1;
+  transform: none;
+}
+:focus-visible {
+  outline: 2px solid var(--cumaru);
+  outline-offset: 3px;
+}
+
+/* ---------- Filme e camadas ---------- */
+.film {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: block;
+}
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.layer {
+  position: absolute;
+  inset: 0;
+}
+.layer a {
+  pointer-events: auto;
+}
+.track {
+  height: calc(var(--track-vh, 920) * 1vh);
+}
+
+/* Hero */
+.s-hero__inner {
+  position: absolute;
+  left: var(--pad);
+  top: 50%;
+  width: min(54vw, 900px);
+  transform: translateY(-46%);
+}
+.eyebrow {
+  margin: 0 0 26px;
+  font-size: 15px;
+  color: var(--cumaru);
+}
+.eyebrow .display {
+  font-size: 1.25em;
+  letter-spacing: 0;
+}
+.s-hero__title {
+  margin: 0;
+  font-size: clamp(46px, 5.5vw, 112px);
+}
+.lede {
+  max-width: 30ch;
+  margin: 30px 0 26px;
+  font-size: clamp(17px, 1.25vw, 20px);
+  color: var(--grafite);
+}
+.link {
+  display: inline-block;
+  padding: 10px 0;
+  font-weight: 500;
+  text-decoration: none;
+  background: linear-gradient(currentColor, currentColor) 0 calc(100% - 6px) / 100% 1px no-repeat;
+}
+.cue {
+  position: absolute;
+  left: var(--pad);
+  bottom: 30px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 0;
+  font-size: 13px;
+  color: var(--grafite);
+}
+.cue i {
+  display: block;
+  width: 1px;
+  height: 34px;
+  background: linear-gradient(var(--nanquim) 50%, transparent 50%) 0 0 / 1px 200%;
+  animation: cue 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes cue {
+  from {
+    background-position: 0 100%;
+  }
+  to {
+    background-position: 0 -100%;
+  }
+}
+
+/* T1: linha da obra (a posição vem do scroll, em hero.ts) */
+.t1 {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 0;
+  visibility: hidden;
+}
+.t1__rule {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -0.5px;
+  height: 1px;
+  background: var(--ambar);
+  box-shadow: 0 0 0 0.5px rgba(28, 25, 21, 0.25);
+}
+.t1__tag {
+  position: absolute;
+  left: var(--pad);
+  bottom: 10px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  background: var(--linho);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--grafite);
+  white-space: nowrap;
+}
+.t1__tag b {
+  font-weight: 600;
+  color: var(--nanquim);
+}
+
+/* Obra */
+.s-obra {
+  visibility: hidden;
+}
+.s-obra__mist {
+  display: none;
+}
+.s-obra__inner {
+  position: absolute;
+  left: var(--pad);
+  top: clamp(110px, 17vh, 190px);
+  width: min(40vw, 640px);
+}
+.s-obra__title {
+  margin: 0 0 clamp(28px, 4.5vh, 52px);
+  font-size: clamp(38px, 4.2vw, 82px);
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  gap: 0 clamp(24px, 3vw, 52px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stat {
+  display: grid;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(28, 25, 21, 0.35);
+  visibility: hidden;
+}
+.stat__n {
+  font-size: clamp(30px, 2.9vw, 54px);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+.stat__pre {
+  font-size: 0.62em;
+}
+.stat__l {
+  font-size: 14px;
+  color: var(--grafite);
+}
+
+/* Rodapé */
+.foot {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px 32px;
+  padding: 48px var(--pad);
+  background: var(--gesso);
+  border-top: 1px solid rgba(28, 25, 21, 0.2);
+}
+.foot__brand {
+  margin: 0;
+  font-size: 32px;
+}
+.foot__note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--grafite);
+}
+
+/* ---------- Celular ---------- */
+@media (max-width: 760px) {
+  body {
+    font-size: 16px;
+  }
+  .hud {
+    padding: 16px 20px;
+  }
+  .brand {
+    font-size: 23px;
+  }
+  .pill {
+    min-height: 40px;
+    padding: 0 16px;
+    font-size: 13px;
+  }
+  .elevator {
+    display: none;
+  }
+  .s-hero__inner {
+    left: 20px;
+    right: 20px;
+    top: calc(72px + 3vh);
+    width: auto;
+    transform: none;
+  }
+  .eyebrow {
+    margin-bottom: 16px;
+    font-size: 14px;
+  }
+  .s-hero__title {
+    font-size: clamp(38px, 11.4vw, 60px);
+  }
+  .lede {
+    margin: 16px 0 6px;
+    font-size: 16px;
+  }
+  .s-hero .link,
+  .cue {
+    display: none;
+  }
+  .s-obra__inner {
+    left: 20px;
+    right: 20px;
+    top: calc(72px + 2vh);
+    width: auto;
+  }
+  /* em pé a torre ocupa o meio da tela: o texto ganha uma névoa na cor do céu do entardecer */
+  .s-obra__mist {
+    display: block;
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 58%;
+    background: linear-gradient(rgba(232, 214, 190, 0.94) 0%, rgba(232, 214, 190, 0.86) 62%, rgba(232, 214, 190, 0) 100%);
+  }
+  .s-obra__title {
+    margin-bottom: 22px;
+    font-size: clamp(32px, 9.4vw, 46px);
+  }
+  .stats {
+    gap: 0 18px;
+  }
+  .stat__n {
+    font-size: 26px;
+  }
+  .stat__l {
+    font-size: 12.5px;
+  }
+  .t1__tag {
+    left: 20px;
+  }
+}
+
+/* ---------- prefers-reduced-motion: seções estáticas ---------- */
+.reduced .film,
+.reduced .t1,
+.reduced .track,
+.reduced .cue {
+  display: none;
+}
+.reduced .stage {
+  position: static;
+}
+.reduced .layer {
+  position: relative;
+  min-height: 100svh;
+  background: var(--gesso) center / cover no-repeat;
+  opacity: 0;
+  transition: opacity 0.8s;
+}
+.reduced .layer.is-in {
+  opacity: 1;
+}
+.reduced .stat,
+.reduced .s-obra {
+  visibility: visible;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cue i {
+    animation: none;
+  }
+}

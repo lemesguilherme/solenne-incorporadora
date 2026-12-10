@@ -1,0 +1,424 @@
+// Sequência de quadros num <canvas> fixo, ligada ao scroll.
+// O quadro é desenhado dentro de uma "câmera" animável (zoom e ponto focal), e o quadro fracionário
+// mistura os dois vizinhos já carregados para o scrub ficar liso.
+//
+// O filme é feito de TRECHOS (src/generated.json): entre dois trechos houve um corte (os quadros com
+// fantasma da fonte não entram). Nada atravessa um corte: nem a mistura de vizinhos, nem a escolha de
+// um quadro próximo enquanto o certo não chegou, nem a prévia. Misturar através de um corte criaria
+// justamente o fantasma que o corte tirou.
+import gen from './generated.json'
+
+export const FRAME_W = 1280 // unidades lógicas do quadro (os arquivos têm 1920, 1280 ou recortes)
+export const FRAME_H = 720
+export const SEGMENTS = gen.frames.segments
+export const FRAME_COUNT: number = gen.frames.count
+export const seg = (key: string) => SEGMENTS.find((s) => s.name === key)!
+export const STILLS = gen.stills
+
+// Grupo de cada quadro: muda só nos cortes (as emendas entre vídeos são contínuas e misturam normalmente)
+const segOf: number[] = []
+let group = 0
+SEGMENTS.forEach((s) => {
+  if (s.cut) group++
+  for (let i = s.from; i <= s.to; i++) segOf[i] = group
+})
+
+export type Camera = {
+  zoom: number // 1 = cover
+  fx: number // ponto do quadro (0–1) …
+  fy: number
+  sx: number // … que fica neste ponto da tela (0–1)
+  sy: number
+  bg: string // cor de fundo atrás do quadro
+  clamp?: boolean // false: o quadro pode ficar menor que a tela (só onde o fundo é o gesso achatado)
+  free?: boolean // true: em pé, usa fx/sx da própria câmera em vez de seguir o recorte do assunto
+}
+
+const pad = (i: number) => String(i).padStart(4, '0')
+const src = (i: number, mobile: boolean) => `/${mobile ? 'frames-m' : 'frames'}/${pad(i)}.webp`
+// Celular em pé: janela de 720 × 1080 px da fonte em resolução nativa, com o centro seguindo o assunto
+// quadro a quadro (scripts/build_frames.py). Desenhada na mesma sub-área do quadro lógico de onde saiu.
+const PT = gen.portrait
+const P = gen.previews // atlas: algumas prévias de cada trecho, numa grade `cols` × n
+type Rect = { x: number; y: number; w: number; h: number }
+
+const Tier = { None: 0, Preview: 1, Mid: 2, Full: 3 } as const
+type Tier = (typeof Tier)[keyof typeof Tier]
+
+type Still = { img?: HTMLImageElement; crop?: Rect; frame: number }
+
+export class Film {
+  canvas: HTMLCanvasElement
+  ctx: CanvasRenderingContext2D
+  imgs: (HTMLImageElement | undefined)[] = []
+  rects: (Rect | undefined)[] = [] // recorte dentro do atlas (só nas prévias)
+  atlas?: HTMLImageElement
+  crops: (Rect | undefined)[] = [] // área do quadro lógico que o arquivo cobre (só nos recortes em pé)
+  files: string[] = [] // pasta de onde veio a versão atual de cada quadro (auditoria)
+  tier: Tier[] = []
+  stills: Still[] = STILLS.map((s) => ({ frame: s.frame }))
+  blankFrames = 0
+  frame = 1
+  prevFrame = 1
+  hq = false // modo gravação: mistura sempre com o vizinho
+  cam: Camera = { zoom: 1, fx: 0.5, fy: 0.5, sx: 0.5, sy: 0.5, bg: '#D9D5CD' }
+  // Cortina da T1: o quadro `top` (congelado, com câmera própria) fica por cima do filme acima de uma
+  // linha que sobe da base ao topo da tela. p = 0: só o `top`; p = 1: só o filme.
+  wipe: { top: number; p: number; feather: number; cam?: Camera } = { top: 0, p: 0, feather: 22 }
+  dpr = 1
+  w = 0
+  h = 0
+  dirty = true
+  // O que o último render pôs no canvas (lido pelos scripts de verificação)
+  drawn = { a: -1, b: -1, t: 0, still: -1, stillAlpha: 0, top: -1, file: '' }
+  step: number
+  portrait: boolean
+  vel = 0 // quadros/s (suavizada): orienta o pré-carregamento
+  private velT = 0
+  private velF = 1
+  private last = ''
+  private band?: HTMLCanvasElement
+
+  constructor(canvas: HTMLCanvasElement, opts: { mobile: boolean }) {
+    this.canvas = canvas
+    this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true })!
+    this.step = opts.mobile ? 2 : 1 // no celular, um quadro sim, outro não (12 fps efetivos)
+    this.portrait = opts.mobile && window.innerWidth / window.innerHeight <= 0.66
+    this.resize()
+  }
+
+  resize() {
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2)
+    this.w = window.innerWidth
+    this.h = window.innerHeight
+    this.canvas.width = Math.round(this.w * this.dpr)
+    this.canvas.height = Math.round(this.h * this.dpr)
+    this.canvas.style.width = this.w + 'px'
+    this.canvas.style.height = this.h + 'px'
+    this.dirty = true
+  }
+
+  /** Quadros que este aparelho carrega (no celular, só os ímpares). */
+  private loads(i: number) {
+    return (i - 1) % this.step === 0
+  }
+
+  /**
+   * Carga em duas fases.
+   * 1) "pronto": os `firstFull` primeiros quadros (o hero), a imagem de repouso do hero e o atlas de
+   *    prévias (uma imagem só, com quadros espaçados do filme inteiro). O canvas já tem o que desenhar
+   *    em qualquer posição do scroll.
+   * 2) em segundo plano: os quadros completos restantes, o mais próximo da posição atual primeiro
+   *    (com preferência para a frente), e as imagens de repouso quando o filme chega perto delas.
+   */
+  load(onProgress: (p: number) => void, opts: { firstFull: number }): { ready: Promise<void>; all: Promise<void> } {
+    const mobile = this.step === 2
+    const fullSet: number[] = []
+    for (let i = 1; i <= FRAME_COUNT; i++) if (this.loads(i)) fullSet.push(i)
+    type Task = { i: number; tier: Tier } | { atlas: true } | { still: number }
+    const readyQueue: Task[] = [{ atlas: true }, { still: 0 }]
+    const heroTier = mobile ? Tier.Full : Tier.Mid
+    for (const i of fullSet) if (i <= opts.firstFull) readyQueue.push({ i, tier: heroTier })
+    const pendingFull = new Set(mobile ? fullSet.filter((i) => i > opts.firstFull) : fullSet)
+    const pendingStills = new Set(this.stills.map((_, k) => k).filter((k) => k > 0))
+
+    const need = readyQueue.length
+    let readyDone = 0
+    let left = fullSet.length + this.stills.length
+    let resolveReady!: () => void
+    let resolveAll!: () => void
+    const ready = new Promise<void>((r) => (resolveReady = r))
+    const all = new Promise<void>((r) => (resolveAll = r))
+
+    const LEAD_S = 0.35
+    const pickNearest = (): Task | undefined => {
+      const f = this.frame
+      // imagem de repouso a menos de ~2 s de filme à frente: vem antes dos quadros
+      for (const k of pendingStills) {
+        if (Math.abs(this.stills[k].frame - f) < 48) {
+          pendingStills.delete(k)
+          return { still: k }
+        }
+      }
+      const dir = this.vel < -1 ? -1 : 1
+      const speed = Math.abs(this.vel)
+      const start = f + dir * Math.min(60, speed * LEAD_S)
+      let best = -1
+      let bestScore = Infinity
+      for (const i of pendingFull) {
+        const ahead = (i - start) * dir
+        const passed = (i - f) * dir
+        let score = ahead >= 0 ? ahead : passed >= 0 ? 12 + (start - i) * dir : -passed * (speed > 20 ? 6 : 3)
+        if ((i - 1) % 4) score += 10 // do grosso para o fino: 1 a cada 4 primeiro
+        if ((this.tier[i] ?? 0) >= Tier.Mid) score += 40
+        if (score < bestScore) (bestScore = score), (best = i)
+      }
+      if (best > 0) {
+        pendingFull.delete(best)
+        return { i: best, tier: Tier.Full }
+      }
+      const k = pendingStills.values().next().value
+      if (k !== undefined) {
+        pendingStills.delete(k)
+        return { still: k }
+      }
+      return undefined
+    }
+
+    const set = (i: number, img: HTMLImageElement, tier: Tier, rect?: Rect) => {
+      if ((this.tier[i] ?? Tier.None) >= tier) return // nunca troca uma versão melhor por uma pior
+      this.imgs[i] = img
+      this.rects[i] = rect
+      this.crops[i] = undefined
+      this.tier[i] = tier
+      this.files[i] = rect ? 'prévia' : img.src.split('/').slice(-2, -1)[0]
+      if (Math.abs(i - this.frame) < 16) this.dirty = true
+    }
+
+    const next = () => {
+      let task: Task | undefined = readyQueue.shift()
+      const isReadyTask = !!task
+      if (!task) task = pickNearest()
+      if (!task) return
+      const t = task
+      const img = new Image()
+      img.decoding = 'async'
+      let crop = false
+      if ('atlas' in t) img.src = P.file
+      else if ('still' in t) {
+        const s = STILLS[t.still]
+        img.src = this.portrait ? s.portrait.file : s.file
+      } else {
+        crop = t.tier === Tier.Full && this.portrait
+        img.src = crop ? `${PT.dir}/${pad(t.i)}.webp` : t.tier === Tier.Full ? src(t.i, mobile) : src(t.i, true)
+      }
+      const finish = () => {
+        if (img.naturalWidth > 0) {
+          if ('atlas' in t) {
+            this.atlas = img
+            P.idx.forEach((i: number, k: number) => set(i, img, Tier.Preview, this.atlasRect(k)))
+          } else if ('still' in t) {
+            const s = STILLS[t.still]
+            this.stills[t.still].img = img
+            this.stills[t.still].crop = this.portrait ? { x: s.portrait.x, y: 0, w: s.portrait.w, h: FRAME_H } : undefined
+            this.dirty = true
+          } else {
+            set(t.i, img, t.tier)
+            if (crop && this.imgs[t.i] === img) this.crops[t.i] = { x: PT.x[t.i - 1], y: 0, w: PT.w, h: FRAME_H }
+          }
+        }
+        if (isReadyTask) {
+          readyDone++
+          onProgress(readyDone / need)
+          if (readyDone === need) resolveReady()
+        }
+        if (!('atlas' in t) && !('tier' in t && t.tier !== Tier.Full) && --left === 0) resolveAll()
+        next()
+      }
+      img.decode().then(finish, finish)
+    }
+    for (let k = 0; k < 10; k++) next() // 10 em paralelo (HTTP/2)
+    return { ready, all }
+  }
+
+  private atlasRect(k: number): Rect {
+    return { x: (k % P.cols) * P.w, y: Math.floor(k / P.cols) * P.h, w: P.w, h: P.h }
+  }
+
+  private draw(img: HTMLImageElement, r: Rect & { s: number }, atlas?: Rect, crop?: Rect) {
+    if (atlas) this.ctx.drawImage(img, atlas.x, atlas.y, atlas.w, atlas.h, r.x, r.y, r.w, r.h)
+    else if (crop) {
+      const sc = r.w / FRAME_W
+      this.ctx.drawImage(img, r.x + crop.x * sc, r.y + crop.y * sc, crop.w * sc, crop.h * sc)
+    } else this.ctx.drawImage(img, r.x, r.y, r.w, r.h)
+  }
+
+  private drawFrame(i: number, r: Rect & { s: number }) {
+    this.draw(this.imgs[i]!, r, this.rects[i], this.crops[i])
+  }
+
+  /** Quadro carregado mais próximo numa direção, sem sair do trecho; -1 se não houver. */
+  private nearest(f: number, dir: -1 | 1, minTier: Tier = Tier.Preview, maxDist = Infinity): number {
+    const i0 = dir < 0 ? Math.floor(f) : Math.ceil(f)
+    const k = segOf[Math.min(FRAME_COUNT, Math.max(1, Math.round(f)))]
+    for (let i = i0; i >= 1 && i <= FRAME_COUNT && Math.abs(i - i0) <= maxDist; i += dir) {
+      if (segOf[i] !== k) break
+      if ((this.tier[i] ?? 0) >= minTier) return i
+    }
+    return -1
+  }
+
+  /** Vizinhos para desenhar: um quadro completo a até ±6 vale mais que a prévia de 400 px. */
+  private pair(f: number): [number, number] {
+    const lo = this.nearest(f, -1, Tier.Mid, 6)
+    const hi = this.nearest(f, 1, Tier.Mid, 6)
+    if (lo > 0 || hi > 0) return [lo, hi]
+    return [this.nearest(f, -1), this.nearest(f, 1)]
+  }
+
+  /** Auditoria: o que está sendo desenhado (px da fonte por unidade lógica e área coberta). */
+  detail() {
+    const d = this.drawn
+    if (d.still >= 0 && d.stillAlpha > 0.5) {
+      const s = this.stills[d.still]
+      const c = s.crop ?? { x: 0, y: 0, w: FRAME_W, h: FRAME_H }
+      return { file: 'repouso', srcPerLogical: s.img!.naturalWidth / c.w, crop: c }
+    }
+    const i = d.a
+    if (i < 0) return null
+    const c = this.rects[i]
+    return {
+      file: this.files[i],
+      srcPerLogical: c ? c.w / FRAME_W : this.imgs[i]!.naturalWidth / (this.crops[i]?.w ?? FRAME_W),
+      crop: this.crops[i] ?? { x: 0, y: 0, w: FRAME_W, h: FRAME_H },
+    }
+  }
+
+  /** Retângulo do quadro na tela (px CSS), em cover. Usado também para alinhar camadas DOM. */
+  rect(cam: Camera = this.cam) {
+    const s = Math.max(this.w / FRAME_W, this.h / FRAME_H) * cam.zoom
+    const w = FRAME_W * s
+    const h = FRAME_H * s
+    // em pé, a câmera segue o centro do recorte (o assunto) quadro a quadro
+    const follow = this.portrait && !cam.free
+    const fx = follow ? this.portraitFx(this.frame) : cam.fx
+    const sx = follow ? 0.5 : cam.sx
+    let x = sx * this.w - fx * w
+    let y = cam.sy * this.h - cam.fy * h
+    if (cam.clamp !== false) {
+      // nunca deixa aparecer a borda do quadro
+      x = Math.min(0, Math.max(this.w - w, x))
+      y = Math.min(0, Math.max(this.h - h, y))
+    }
+    return { x, y, w, h, s }
+  }
+
+  /** Centro do recorte em pé no quadro f (fração da largura): a câmera segue o assunto no celular. */
+  portraitFx(f: number) {
+    const i = Math.min(FRAME_COUNT, Math.max(1, f))
+    const a = Math.floor(i)
+    const b = Math.min(FRAME_COUNT, a + 1)
+    const xa = PT.x[a - 1]
+    const xb = segOf[a] === segOf[b] ? PT.x[b - 1] : xa
+    return (xa + (xb - xa) * (i - a) + PT.w / 2) / FRAME_W
+  }
+
+  render() {
+    const now = performance.now()
+    const dt = (now - this.velT) / 1000
+    if (dt > 0 && dt < 0.25) this.vel += ((this.frame - this.velF) / dt - this.vel) * Math.min(1, dt * 8)
+    else this.vel = 0
+    this.velT = now
+    this.velF = this.frame
+    const c = this.cam
+    const wp = this.wipe
+    const wc = wp.cam
+    const key = `${this.frame.toFixed(3)}|${c.zoom}|${c.fx}|${c.fy}|${c.sx}|${c.sy}|${c.bg}|${c.clamp}|${c.free}|${wp.top}|${wp.p.toFixed(4)}|${wc ? `${wc.zoom}|${wc.fx}|${wc.fy}|${wc.sx}|${wc.sy}` : ''}`
+    if (!this.dirty && key === this.last) return
+    this.last = key
+    this.dirty = false
+
+    const { ctx, dpr } = this
+    const r = this.rect()
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.fillStyle = c.bg
+    ctx.fillRect(0, 0, this.w, this.h)
+    ctx.imageSmoothingQuality = 'high'
+
+    const [lo, hi] = this.pair(this.frame)
+    const a = lo > 0 ? lo : hi
+    if (a < 0) {
+      this.blankFrames++
+      this.drawn = { a: -1, b: -1, t: 0, still: -1, stillAlpha: 0, top: -1, file: '' }
+      return
+    }
+    const b = lo > 0 && hi > 0 && hi !== lo ? hi : -1
+    const t = b > 0 ? (this.frame - lo) / (hi - lo) : 0
+
+    const k = this.crops[a]
+    if (k && (r.x + k.x * r.s > 0.5 || r.x + (k.x + k.w) * r.s < this.w - 0.5) && this.atlas) {
+      // tela mais larga que o recorte em pé (girou o aparelho): a prévia preenche as laterais
+      const pv = P.idx.reduce((best: number, i: number, kk: number) => (Math.abs(i - a) < Math.abs(P.idx[best] - a) ? kk : best), 0)
+      this.draw(this.atlas, r, this.atlasRect(pv))
+    }
+    this.drawFrame(a, r)
+    // mistura com o vizinho só com scroll lento (com scroll rápido o movimento já esconde o salto)
+    const speed = Math.abs(this.frame - this.prevFrame)
+    this.prevFrame = this.frame
+    const blend = b > 0 && t > 0.04 && hi - lo <= 2 * this.step && (this.hq || speed < 0.35)
+    if (blend) {
+      ctx.globalAlpha = t
+      this.drawFrame(b, r)
+      ctx.globalAlpha = 1
+    }
+
+    // Imagem de repouso (2720 px): é o mesmo quadro, só com mais resolução; entra com mistura curta
+    // nos últimos 1,5 quadro antes do repouso, para a troca de nitidez nunca ser um salto.
+    let still = -1
+    let alpha = 0
+    this.stills.forEach((s, kk) => {
+      const al = 1 - Math.abs(this.frame - s.frame) / 1.5
+      if (s.img && al > alpha && segOf[Math.round(this.frame)] === segOf[s.frame]) (still = kk), (alpha = al)
+    })
+    if (still >= 0 && alpha > 0.01) {
+      const s = this.stills[still]
+      ctx.globalAlpha = Math.min(1, alpha)
+      this.draw(s.img!, r, undefined, s.crop)
+      ctx.globalAlpha = 1
+    }
+
+    // Cortina da T1: o quadro congelado por cima, acima da linha, com a borda esfumada. Usa a imagem
+    // de repouso dele (2720 px) quando já chegou; a câmera é a própria da cortina.
+    let top = -1
+    const ts = this.stills.find((x) => x.frame === wp.top && x.img)
+    if (wp.top > 0 && wp.p < 1 && (ts || this.imgs[wp.top])) {
+      top = wp.top
+      const rt = this.rect(wp.cam ?? c)
+      const f = wp.feather
+      const line = this.h + f - wp.p * (this.h + 2 * f)
+      const paint = (g: CanvasRenderingContext2D) => {
+        if (ts) {
+          const k = ts.crop
+          if (k) g.drawImage(ts.img!, rt.x + k.x * rt.s, rt.y, k.w * rt.s, rt.h)
+          else g.drawImage(ts.img!, rt.x, rt.y, rt.w, rt.h)
+        } else {
+          const img = this.imgs[top]!
+          const rc = this.rects[top]
+          const cr = this.crops[top]
+          if (rc) g.drawImage(img, rc.x, rc.y, rc.w, rc.h, rt.x, rt.y, rt.w, rt.h)
+          else if (cr) g.drawImage(img, rt.x + cr.x * rt.s, rt.y, cr.w * rt.s, rt.h)
+          else g.drawImage(img, rt.x, rt.y, rt.w, rt.h)
+        }
+      }
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(0, 0, this.w, Math.max(0, line - f))
+      ctx.clip()
+      ctx.fillStyle = c.bg // o gesso por trás (a maquete pode ficar menor que a tela)
+      ctx.fillRect(0, 0, this.w, this.h)
+      paint(ctx)
+      ctx.restore()
+      // faixa esfumada: o quadro de cima desenhado numa tela pequena e apagado em degradê
+      const bh = Math.ceil(f * dpr)
+      const band = (this.band ??= document.createElement('canvas'))
+      if (band.width !== this.canvas.width || band.height !== bh) (band.width = this.canvas.width), (band.height = bh)
+      const bc = band.getContext('2d')!
+      bc.setTransform(dpr, 0, 0, dpr, 0, -(line - f) * dpr)
+      bc.globalCompositeOperation = 'source-over'
+      bc.fillStyle = c.bg
+      bc.fillRect(0, line - f, this.w, f)
+      bc.imageSmoothingQuality = 'high'
+      paint(bc)
+      bc.globalCompositeOperation = 'destination-in'
+      const g = bc.createLinearGradient(0, line - f, 0, line)
+      g.addColorStop(0, 'rgba(0,0,0,1)')
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      bc.fillStyle = g
+      bc.fillRect(0, line - f, this.w, f)
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.drawImage(band, 0, Math.round((line - f) * dpr))
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    this.drawn = { a, b: blend ? b : -1, t, still, stillAlpha: alpha, top, file: this.files[a] }
+  }
+}

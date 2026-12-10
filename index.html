@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ourela, por Solenne · Residências sobre a cidade</title>
+    <meta name="description" content="Ourela: vinte e quatro andares sobre a cidade, do primeiro traço à última laje. Residências de 286 a 640 m². Projeto conceito com marca fictícia." />
+    <meta property="og:title" content="Ourela, por Solenne" />
+    <meta property="og:description" content="Começou cabendo na palma da mão." />
+    <meta name="theme-color" content="#D9D5CD" />
+    <link rel="icon" href="/img/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/bodoni-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/bodoni-italic-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/instrument-latin.woff2" crossorigin />
+    <link rel="preload" as="image" href="/frames-p/atlas.webp" />
+  </head>
+  <body>
+    <!-- Preloader: a planta de um pavimento se desenha conforme o filme carrega -->
+    <div class="preloader" aria-hidden="true">
+      <svg class="preloader__plan" viewBox="0 0 240 160" fill="none">
+        <path pathLength="1" d="M10 10H230V150H10Z" />
+        <path pathLength="1" d="M10 70H96M120 70H230M96 10V48M96 92V150M160 70V150M160 10V40" />
+        <path pathLength="1" d="M96 48A22 22 0 0 1 118 70M160 40A18 18 0 0 0 142 58" />
+        <path pathLength="1" d="M28 128H76M184 92H214V132H184Z" />
+      </svg>
+      <p class="preloader__label"><span class="display">Ourela</span><span><span data-pct>0</span>%</span></p>
+    </div>
+
+    <header class="hud">
+      <a class="brand" href="#" aria-label="Solenne, início"><span class="display">Solenne</span></a>
+      <a class="pill" href="#visita">Agende sua visita</a>
+    </header>
+
+    <!-- Painel de elevador: um botão por "andar" do filme -->
+    <nav class="elevator" aria-label="Capítulos">
+      <ol>
+        <li><button type="button" data-floor="maquete" aria-current="step"><span>T</span><span class="elevator__name">Maquete</span></button></li>
+        <li><button type="button" data-floor="obra"><span>01</span><span class="elevator__name">A obra</span></button></li>
+        <li><button type="button" data-floor="pavimentos"><span>12</span><span class="elevator__name">Pavimentos</span></button></li>
+        <li><button type="button" data-floor="cobertura"><span>23</span><span class="elevator__name">Cobertura</span></button></li>
+        <li><button type="button" data-floor="sala"><span>24</span><span class="elevator__name">Sala</span></button></li>
+        <li><button type="button" data-floor="lazer rooftop"><span>R</span><span class="elevator__name">Lazer</span></button></li>
+      </ol>
+    </nav>
+
+    <canvas class="film" aria-hidden="true"></canvas>
+
+    <main>
+      <div class="stage">
+        <section class="layer s-hero" data-bg-still="kf01">
+          <div class="s-hero__inner">
+            <p class="eyebrow" data-fade>Solenne apresenta <span class="display">Ourela</span></p>
+            <h1 class="display s-hero__title" data-d="Começou cabendo|*na palma da mão.*" data-m="Começou|cabendo *na*|*palma da mão.*">Começou cabendo <em>na palma da mão.</em></h1>
+            <p class="lede" data-fade>Vinte e quatro andares sobre a cidade, do primeiro traço à última laje.</p>
+            <a class="link" data-fade href="#visita">Agende sua visita</a>
+          </div>
+          <p class="cue" data-fade><i></i>Role para erguer a torre</p>
+        </section>
+
+        <!-- T1: a linha da obra sobe e a torre aparece por baixo da maquete -->
+        <div class="t1" aria-hidden="true">
+          <span class="t1__rule"></span>
+          <span class="t1__tag">Pavimento <b data-pav>01</b></span>
+        </div>
+
+        <section class="layer s-obra" data-bg-still="kf02">
+          <div class="s-obra__mist"></div>
+          <div class="s-obra__inner">
+            <h2 class="display s-obra__title" data-d="Do gesso ao concreto,|*a ideia não mudou.*" data-m="Do gesso|ao concreto,|*a ideia não mudou.*">Do gesso ao concreto, <em>a ideia não mudou.</em></h2>
+            <ul class="stats">
+              <li class="stat" data-stat="24"><span class="display stat__n" data-num>0</span><span class="stat__l">pavimentos</span></li>
+              <li class="stat" data-stat="45"><span class="display stat__n" data-num>0</span><span class="stat__l">residências</span></li>
+              <li class="stat" data-stat="640" data-from="286"><span class="display stat__n"><span class="stat__pre">286 a </span><span data-num>286</span> m²</span><span class="stat__l">de área privativa</span></li>
+            </ul>
+          </div>
+        </section>
+      </div>
+
+      <div class="track" aria-hidden="true"></div>
+    </main>
+
+    <footer class="foot" id="visita">
+      <p class="display foot__brand">Solenne</p>
+      <p class="foot__note">Marca fictícia; imagens ilustrativas. Projeto conceito por LemesCode.</p>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
