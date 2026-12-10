@@ -20,6 +20,11 @@ const MAQ = { x: 1295, y: 62 }
 const TOW = { x: 1125, y: 82 }
 const T1_SCALE = 1.09
 const ROOF_Y = 0.035 // topo da maquete no primeiro quadro (fração da altura)
+// borda direita da maquete (base inclusive) nos quadros em que o hero fica parado, medida nos
+// quadros 1–37 (fração da largura); e o respiro mínimo até o painel de elevador
+const MAQ_RIGHT = 1200 / 1280
+const HERO_GAP = 48
+const NO_EDGE = 1e5
 
 /** Quebras de linha escolhidas à mão (data-d no desktop, data-m no celular): "|" quebra, *…* é itálico. */
 export function setLines(el: HTMLElement, mobile: boolean) {
@@ -32,7 +37,7 @@ export function setLines(el: HTMLElement, mobile: boolean) {
 }
 
 /** Linhas do título com máscara: entram de baixo por tempo (intro) e saem por scroll. */
-function lines(el: HTMLElement, mobile: boolean) {
+export function lines(el: HTMLElement, mobile: boolean) {
   setLines(el, mobile)
   return SplitText.create(el, { type: 'lines', mask: 'lines', linesClass: 'line' }).lines
 }
@@ -58,10 +63,20 @@ export function hero(ctx: Ctx) {
       const min = (film.w * (1920 / FRAME_W)) / 720 / cover
       const room = Math.max(200, film.h - textBottom)
       const zoom = Math.max(min, Math.min(1, room / 0.9 / FRAME_H / cover))
-      return { zoom, fx: film.portraitFx(film.frame), fy: ROOF_Y, sx: 0.5, sy: textBottom / film.h }
+      return { zoom, fx: film.portraitFx(film.frame), fy: ROOF_Y, sx: 0.5, sy: textBottom / film.h, edge: NO_EDGE }
     }
     const fit = film.h / FRAME_H / cover
-    return { zoom: fit, fx: 0.64, fy: 0.5, sx: 0.66, sy: 0.5 }
+    // Respiro entre a maquete e o painel de elevador. A base da maquete sai pela borda do próprio
+    // vídeo, então empurrar o quadro deixaria um corte seco: ele anda no máximo 4% da tela para a
+    // esquerda e o resto da base some no gesso (borda esmaecida) a HERO_GAP px do painel.
+    const w = FRAME_W * cover * fit
+    const panel = document.querySelector('.elevator ol')?.getBoundingClientRect()
+    const limit = (panel && panel.width ? panel.left : film.w) - HERO_GAP
+    let sx = 0.66
+    const right = sx * film.w + (MAQ_RIGHT - 0.64) * w
+    sx -= Math.min(0.04 * film.w, Math.max(0, right - limit)) / film.w
+    const edge = Math.min(film.w + 200, limit)
+    return { zoom: fit, fx: 0.64, fy: 0.5, sx, sy: 0.5, edge }
   }
   Object.assign(film.cam, heroCam(), { clamp: false, free: true })
   film.frame = S.from
@@ -103,6 +118,8 @@ export function hero(ctx: Ctx) {
         film.cam.fy = h.fy + (e.fy - h.fy) * k
         film.cam.sx = h.sx + (e.sx - h.sx) * k
         film.cam.sy = h.sy + (e.sy - h.sy) * k
+        // a borda esmaecida sai de cena enquanto a câmera vai para a cortina
+        film.cam.edge = h.edge === undefined ? NO_EDGE : h.edge + (film.w + 400 - h.edge) * k
       },
     },
     M.to - 34,
@@ -146,7 +163,7 @@ export function obra(ctx: Ctx) {
   // a torre (por baixo) com a câmera normal; a maquete (por cima) com a câmera em que o hero terminou
   film.wipe.cam = t1TopCam(film)
   window.addEventListener('resize', () => (film.wipe.cam = t1TopCam(film)))
-  tl.set(film.cam, { zoom: 1, fx: 0.5, fy: 0.5, sx: 0.5, sy: 0.5, clamp: true, free: false }, T1.from)
+  tl.set(film.cam, { zoom: 1, fx: 0.5, fy: 0.5, sx: 0.5, sy: 0.5, clamp: true, free: false, edge: NO_EDGE }, T1.from)
   tl.set(film.wipe, { top: S.to }, T1.from)
   tl.set(line, { autoAlpha: 1 }, T1.from)
   tl.fromTo(film, { frame: T.from }, { frame: T.from + T1_FRAMES, duration: T1.to - T1.from, immediateRender: false }, T1.from)
@@ -203,4 +220,7 @@ export function obra(ctx: Ctx) {
   })
   // saída para o próximo capítulo
   tl.to([ls, '.s-obra .stat'], { autoAlpha: 0, duration: 4 }, O.to - 4)
+  // a névoa (só no celular) segura o título dos pavimentos e sai antes dos estados Tipo e Cobertura
+  tl.to('.s-obra__mist', { autoAlpha: 0, duration: 8 }, O.to + 28)
+  tl.set('.s-obra', { visibility: 'hidden' }, O.to + 36)
 }
