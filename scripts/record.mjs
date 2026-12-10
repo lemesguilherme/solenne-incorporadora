@@ -7,7 +7,8 @@
 //            gaveta na base, panorâmica da sala), não o desktop dentro de uma moldura
 // 3. ffmpeg: libx264, CRF 17, preset slow, yuv420p, faststart
 // Flags: --keep (mantém os PNGs), --encode (só codifica, reaproveitando os PNGs),
-//        --only=16x9|9x16, --url=https://… (grava a versão publicada em vez do build local)
+//        --only=16x9|9x16, --url=https://… (grava a versão publicada em vez do build local),
+//        --from=N (retoma a captura a partir do quadro N, mantendo os PNGs anteriores)
 import { preview } from 'vite'
 import { chromium } from 'playwright'
 import { execFileSync } from 'node:child_process'
@@ -21,6 +22,7 @@ const args = process.argv.slice(2)
 const keep = args.includes('--keep')
 const encodeOnly = args.includes('--encode')
 const only = (args.find((a) => a.startsWith('--only=')) ?? '').slice(7)
+const from = Number((args.find((a) => a.startsWith('--from=')) ?? '--from=0').slice(7))
 const remote = (args.find((a) => a.startsWith('--url=')) ?? '').slice(6).replace(/\/$/, '')
 const PROFILES = [
   { key: '16x9', ctx: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
@@ -43,7 +45,7 @@ if (!encodeOnly) {
     await Promise.all(
       PROFILES.map(async (p) => {
         const dir = join(OUT, `rec_${p.key}`)
-        rmSync(dir, { recursive: true, force: true })
+        if (!from) rmSync(dir, { recursive: true, force: true })
         mkdirSync(dir, { recursive: true })
         const page = await browser.newPage(p.ctx)
         page.on('pageerror', (e) => console.error(p.key, 'pageerror', e.message))
@@ -55,7 +57,7 @@ if (!encodeOnly) {
         const total = Math.ceil(duration * FPS) + 1
         console.log(`${p.key}: ${total} quadros (${duration} s a ${FPS} fps)`)
         const t0 = Date.now()
-        for (let i = 0; i < total; i++) {
+        for (let i = from; i < total; i++) {
           await page.evaluate((t) => {
             window.__rec.seek(t)
             return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
