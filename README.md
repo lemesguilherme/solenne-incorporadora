@@ -1,106 +1,142 @@
 # Ourela, por Solenne
 
-Site conceito de lançamento imobiliário de alto padrão, contado como um filme ligado ao scroll:
-a maquete do estúdio vira a torre ao entardecer, o drone entra na cobertura, a câmera sobe a escada e
-o filme termina na piscina de borda infinita, à noite.
+Site conceito de lançamento imobiliário de alto padrão, contado como um filme que avança com o scroll:
+a maquete vira torre, o drone entra na cobertura, a câmera sobe a escada e termina na piscina, à noite.
 
-**Marca fictícia; imagens ilustrativas. Projeto conceito por LemesCode.**
+**[solenne-incorporadora.vercel.app](https://solenne-incorporadora.vercel.app)**
 
-No ar: https://solenne-incorporadora.vercel.app
+Marca fictícia; imagens ilustrativas. Projeto conceito por LemesCode.
+
+![Demonstração: a maquete vira torre, o seletor de pavimentos, a entrada na sala e o rooftop à noite](docs/demo.gif)
+
+| Maquete | Pavimentos |
+| --- | --- |
+| ![Hero: a maquete no estúdio e o título](docs/hero.webp) | ![Seletor de pavimentos com o andar aceso na torre](docs/pavimentos.webp) |
+| **Rooftop à noite** | **Celular em pé** |
+| ![Rooftop à noite com o convite para a visita](docs/rooftop.webp) | <img src="docs/celular.webp" alt="Pavimentos no celular, com a ficha na gaveta da base" width="240"> |
+
+## Destaques
+
+- **Um filme guiado pelo scroll**, em 7 capítulos e 493 quadros, da maquete no estúdio à piscina na hora azul. Onde o vídeo original falha, entra uma transição desenhada: a linha de obra, o pavimento que se abre, o montante do caixilho e o óculo da claraboia.
+- **Interação no lugar certo**: um seletor Garden / Tipo / Cobertura acende os andares na própria torre e segue o drone na aproximação. Na sala, seis pontos abrem fichas de acabamento.
+- **Celular pensado à parte**: recortes em pé que acompanham o assunto quadro a quadro, fichas numa gaveta na base, panorâmica na sala e um toque que pousa nos capítulos. Calibrado com gestos reais (no máximo 1 capítulo por passada rápida).
+- **Rápido**: 59 fps no desktop (1920 × 1080) e 50 fps num celular simulado com CPU 4× mais lenta. O site abre em 2 a 3 s na primeira visita.
+- **Acessível**: contraste AA medido em todo texto, a cada 10 vh do scroll (pior caso 4,7:1). O painel de andares, as abas e os pontos funcionam pelo teclado. Com `prefers-reduced-motion`, o filme vira seções estáticas, e o seletor e o formulário continuam funcionando.
+- **Verificado por scripts**: nenhum quadro defeituoso aparece na tela, as interações são testadas por toque e por teclado, e a produção é conferida (zero erros, cache de 1 ano nos arquivos estáticos).
+- **Formulário de visita completo**, só para demonstração: validação campo a campo, máscara de WhatsApp, estados de envio e sucesso, e nada sai da página.
+
+## Como funciona
+
+### O filme
+
+Três vídeos (1080p, 24 fps) e quatro imagens-chave em 2720 px viram uma sequência de quadros WebP. Os
+quadros são desenhados num `<canvas>` fixo, e a posição do scroll escolhe qual quadro aparece. Entre dois
+quadros, o site mistura os vizinhos para o movimento ficar liso. Os quadros chegam em duas fases: um atlas
+de prévias e o começo do filme liberam o site; o resto carrega em segundo plano, sempre o mais próximo
+da posição atual primeiro.
+
+### Transições que escondem os defeitos do vídeo
+
+Em quatro trechos, o vídeo original sobrepõe duas imagens: a maquete e a torre, a torre e uma cobertura
+de outro desenho, um vaso do terraço sobre a oliveira, a sala sobre a escada. Esses quadros não entram
+no site. O filme é feito só de trechos limpos, e cada corte fica atrás de uma transição desenhada:
+
+- **Linha de obra**: a maquete fica parada por cima e a torre real aparece por baixo, conforme uma linha sobe da base ao topo, com o contador de pavimentos.
+- **O pavimento se abre**: a faixa acesa da cobertura cresce até ocupar a tela. Ela tem filete de bronze, sombra para dentro e a câmera entrando pela abertura.
+- **O montante**: uma coluna de bronze escovado do caixilho passa na frente da câmera. A emenda das duas imagens fica no miolo opaco da coluna.
+- **O óculo**: a claraboia da sala cresce até a tela cheia e mostra a escada, com o aro de gesso iluminado de cima.
+
+Nas quatro, uma imagem congelada de antes do corte fica por fora e o filme de depois aparece por
+dentro. As duas imagens nunca se misturam (misturar recriaria o defeito), e um script confere isso em
+todo o scroll.
+
+### Emendas e imagens-chave
+
+O último quadro de cada vídeo deveria ser igual ao primeiro do seguinte, mas foi gerado de novo,
+deslocado em menos de um pixel e com outro tom. O quadro repetido sai. Os primeiros quadros do vídeo
+seguinte são alinhados ao anterior e corrigidos no tom, e as duas correções somem aos poucos.
+
+As imagens-chave são os mesmos quadros dos pontos de repouso, mais nítidas, mas com outra cor. Trocar uma
+pela outra daria um pulo de cor. Então os quadros perto de cada repouso recebem só a textura fina da
+imagem-chave, alinhada quadro a quadro, e a cor continua a do vídeo.
+
+No estúdio, a vinheta do fundo da maquete é achatada exatamente para a cor da página. Assim, o quadro
+pode ficar menor que a tela sem aparecer a borda.
+
+### Overlays presos à imagem
+
+A faixa dos andares e os pontos da sala são marcados numa imagem-chave e seguem a câmera: o
+deslocamento entre os quadros é medido no build e gravado num manifesto, e a faixa acompanha a torre
+enquanto o drone se aproxima.
+
+### Tipografia sem cintilar
+
+Os títulos usam Bodoni Moda, que tem um eixo de tamanho óptico. No tamanho automático, um título de
+120 px ganharia traços finos de 0,24 px, que piscam durante as animações. O site escolhe, título a título,
+o desenho mais contrastado que ainda mantém o traço fino com pelo menos 1,1 px físico na tela do
+aparelho. As linhas animadas só se movem por translação.
+
+### Celular
+
+Em pé, o celular baixa um recorte próprio de cada quadro (720 × 1080 px da fonte, em resolução nativa),
+centrado no assunto. A pista de scroll fica 30% mais longa no toque. Ao soltar o dedo, o deslize tem
+distância proporcional à velocidade e pousa no ponto de repouso à frente, quando ele está perto.
 
 ## Stack
 
 - Vite + TypeScript, sem framework
 - GSAP (ScrollTrigger, SplitText) e Lenis
-- Sequência de quadros WebP desenhada num `<canvas>` fixo
-- Fontes auto-hospedadas (OFL): Bodoni Moda (títulos) e Instrument Sans (texto)
+- Sequência de quadros WebP num `<canvas>`
+- Pipeline de imagem em Python (OpenCV, NumPy) e ffmpeg
+- Fontes auto-hospedadas (OFL): Bodoni Moda e Instrument Sans
+- Verificações com Playwright; publicação na Vercel
 
-## Comandos
+## Rodando localmente
 
 ```bash
 npm install
-npm run assets   # gera os quadros a partir de assets/ (Python 3.10+, numpy, opencv-python, pillow; ffmpeg)
-npm run dev
-npm run build
+npm run dev        # http://localhost:5173
+npm run build      # versão de produção em dist/
+npm run preview
 ```
 
-Verificações (Playwright):
+Os quadros já processados estão em `public/`. Para gerá-los de novo a partir dos vídeos originais (que
+não estão no repositório), use `npm run assets` (Python 3.10+ com numpy, opencv-python e pillow, mais o
+ffmpeg).
 
-```bash
-node scripts/check_ghosts.mjs     # nenhum quadro com fantasma aparece; nenhuma mistura atravessa um corte
-node scripts/check_contrast.mjs   # AA de todo texto visível (menu, painel, textos sobre o filme) a cada 10 vh
-node scripts/audit_res.mjs        # ampliação efetiva por capítulo e por tela
-node scripts/shot_reduced.mjs     # prefers-reduced-motion: seções estáticas, seletor funcionando
-node scripts/pranchas.mjs         # uma prancha por capítulo em out/ (desktop e celular)
-python -X utf8 scripts/prancha_emendas.py   # prancha antes/depois de cada emenda em out/
+## Verificações
 
-npm run build
-node scripts/check_ui.mjs         # toques reais (CDP) no celular e teclado no desktop: elevador, abas, hotspots, formulário
-node scripts/perf.mjs --gpu [--mobile]      # fps rolando o filme inteiro (celular com CPU 4× mais lenta)
-node scripts/preload_time.mjs [--mobile]    # tempo do preloader com rede emulada (10 Mbps, 40 ms)
-node scripts/touch_perf.mjs       # passadas de dedo reais: fps, capítulos por passada, pousos
-npm run record                    # out/reel_16x9.mp4 e out/reel_9x16.mp4 (60 fps, CRF 17)
-```
-
-## Capítulos e transições
-
-| Capítulo | O que acontece | Corte escondido |
-| --- | --- | --- |
-| Maquete | hero parado, título por tempo | — |
-| A obra | T1, "linha de obra": a torre sobe por baixo da maquete | c1 57–92 |
-| Pavimentos | seletor Garden / Tipo / Cobertura sobre o keyframe 02; a faixa acende na torre e segue o drone (rastreio em `scripts/track.py`). T2, "o pavimento se abre": a faixa da cobertura cresce até a tela cheia | c2 31–43 |
-| Cobertura | a chegada do drone; o montante do caixilho passa na frente da câmera | c2 106–117 |
-| Sala | hotspots de ambientes e acabamentos (no celular, panorâmica e gaveta) | — |
-| Lazer | T3, "óculo": a claraboia cresce até a tela cheia; um item de lazer por degrau | c3 50–63 |
-| Rooftop | a UI troca seca para a noite; título, CTA e o formulário de visita logo abaixo | — |
-
-As três transições usam a mesma máscara do motor (`Film.mask`): um quadro congelado de antes do corte
-fica por cima, numa região que se abre, e o filme de depois do corte aparece por dentro. As duas
-imagens nunca se misturam.
-
-## Como o filme é montado (`scripts/build_frames.py`)
-
-**Cortes.** Os três vídeos-fonte (1080p, 24 fps) dissolvem uma imagem na outra em alguns trechos
-(maquete e torre sobrepostas, sala sobreposta à escada). Esses quadros não entram no site: o filme é
-feito de trechos limpos, e cada corte fica escondido por uma transição desenhada. O runtime nunca mistura
-quadros dos dois lados de um corte (isso recriaria o fantasma), e `check_ghosts.mjs` confere.
-
-**Emendas.** O último quadro de cada vídeo deveria ser o primeiro do seguinte, mas foi regerado: deslocado
-em ~0,7 px e com outro tom. O quadro repetido sai, e os primeiros quadros do vídeo seguinte são alinhados
-por homografia ao último do anterior e corrigidos no tom de baixa frequência, com as duas correções
-sumindo em rampa.
-
-**Keyframes.** Os quatro keyframes (2720 px) são os mesmos quadros das emendas e dos repousos, mais
-nítidos, mas com outra gradação e outro contraste local. Trocar um pelo outro daria pulo de cor. Então os
-quadros perto de cada repouso recebem só a textura fina do keyframe (passa-alta, alinhada quadro a quadro
-por ECC e com o ganho igualado ao do vídeo); o tom e a cor continuam os do vídeo. Nos repousos, uma
-imagem em 2720 px (com o mesmo princípio) entra por cima do quadro com uma mistura curta.
-
-**Estúdio.** A vinheta do fundo da maquete é achatada para `#D9D5CD`, a cor da página: o canvas some
-no fundo e o quadro pode ficar menor que a tela no hero.
-
-**Saídas.**
-
-| Pasta | Conteúdo |
+| Comando | O que garante |
 | --- | --- |
-| `public/frames/` | 1920 px, desktop |
-| `public/frames-m/` | 1280 px, celular deitado e tablet (o celular carrega só os ímpares) |
-| `public/frames-mp/` | celular em pé: janela 720 × 1080 da fonte em resolução nativa, centrada no assunto quadro a quadro |
-| `public/stills/` | imagens de repouso em 2720 px e o recorte em pé de cada uma |
-| `public/frames-p/atlas.webp` | prévias de todos os trechos numa imagem só (o preloader libera o site com ela) |
-| `src/generated.json` | mapa dos trechos, caminho do recorte em pé, repousos e prévias |
+| `node scripts/check_ghosts.mjs` | Nenhum quadro com imagem sobreposta aparece, em todo o scroll, no desktop e no celular; nenhuma mistura atravessa um corte. Com `--url=`, testa a produção |
+| `node scripts/check_contrast.mjs` | Contraste AA de todo texto visível (menu, painel de andares, textos sobre o filme, fichas), a cada 10 vh |
+| `node scripts/check_ui.mjs` | Toques reais no celular e só teclado no desktop: painel de andares, abas, pontos da sala, formulário até o sucesso |
+| `node scripts/perf.mjs --gpu [--mobile]` | Quadros por segundo rolando o filme inteiro (celular com CPU 4× mais lenta) |
+| `node scripts/preload_time.mjs [--mobile]` | Tempo até o site abrir na primeira visita, com rede emulada |
+| `node scripts/touch_perf.mjs` | Passadas de dedo reais: fluidez, quantos capítulos cada passada atravessa e onde pousa |
+| `node scripts/audit_res.mjs` | Quanto a imagem é ampliada em cada capítulo e em cada tela |
+| `node scripts/shot_reduced.mjs` | Com `prefers-reduced-motion`, as seções estáticas e o seletor funcionando |
+| `node scripts/check_prod.mjs <url> [--mobile]` | Produção: nenhum erro de console, nenhuma resposta 4xx/5xx, cache de 1 ano nos estáticos |
+| `node scripts/pranchas.mjs` | Pranchas de revisão de cada capítulo, com os quadros do meio das transições |
+| `npm run record` | Vídeos de apresentação em 16:9 e 9:16, a 60 fps |
 
-## Tipografia sem cintilar
+`check_ui`, `perf`, `preload_time`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
 
-Com `font-optical-sizing: auto`, um título de 120 px usaria opsz 96, cujo traço fino tem 0,24 px e pisca
-durante as animações. `src/opsz.ts` escolhe, por título, o maior opsz que mantém o traço fino com pelo menos
-1,1 px físico no aparelho (depende do tamanho e do DPR). As linhas animadas só se movem por translação, numa
-camada própria.
+### Trechos cortados do vídeo-fonte
 
-## Repositório
+| Vídeo | Quadros fora do site | O que havia | Transição |
+| --- | --- | --- | --- |
+| Cena 1 | 57–92 | maquete e torre sobrepostas | linha de obra |
+| Cena 2 | 31–43 | a torre se dissolvendo numa cobertura de outro desenho | o pavimento se abre |
+| Cena 2 | 106–117 | um vaso do terraço sobre a oliveira | o montante |
+| Cena 3 | 50–63 | a sala sobreposta à escada | o óculo |
 
-`assets/` (vídeos e keyframes originais), `referencias/` e `out/` não são versionados.
+## Da mesma série
+
+**VANTRA Logística**: o mesmo princípio aplicado a uma transportadora.
+[Repositório](https://github.com/lemesguilherme/vantra-logistica) · [site no ar](https://vantra-logistica.vercel.app)
 
 ## Licença
 
-Código sob a licença MIT. Imagens e vídeos não são licenciados para reuso.
+Código sob a [licença MIT](LICENSE). As imagens e os vídeos ilustram uma marca fictícia e não estão
+licenciados para reuso.
