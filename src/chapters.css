@@ -57,9 +57,9 @@
   overflow: visible;
 }
 .floors__band {
-  fill: rgba(231, 177, 110, 0.34);
+  fill: rgba(231, 177, 110, 0.42);
   stroke: var(--ambar);
-  stroke-width: 1.5;
+  stroke-width: 2;
   stroke-linejoin: round;
 }
 .floors__span {
@@ -404,13 +404,45 @@ button.link {
   position: absolute;
   left: var(--pad);
   bottom: 28px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
   margin: 0;
-  padding: 8px 12px;
-  border-radius: 6px;
+  padding: 10px 16px 10px 12px;
+  border: 1px solid rgba(28, 25, 21, 0.14);
+  border-radius: 999px;
   background: var(--linho);
-  font-size: 13px;
-  color: var(--grafite);
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--nanquim);
   visibility: hidden;
+}
+/* um ponto igual aos da imagem, para a dica dizer o que procurar */
+.spots__hint::before {
+  content: '';
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--linho);
+  box-shadow: 0 0 0 2px var(--ambar);
+}
+/* primeira entrada de cada ponto: um pulso mais forte, duas vezes */
+.spot.is-hello .spot__dot::before {
+  animation: hello 0.9s cubic-bezier(0.3, 0.7, 0.4, 1) 2;
+}
+.spot.is-hello .spot__dot::after {
+  animation: ping 0.9s cubic-bezier(0.2, 0.6, 0.3, 1) 2;
+}
+@keyframes hello {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.45);
+    background: var(--ambar);
+  }
 }
 .s-sala__sheet {
   display: none;
@@ -943,6 +975,8 @@ button.link {
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
+  .spot.is-hello .spot__dot::before,
+  .spot.is-hello .spot__dot::after,
   .spot__dot::after,
   .visit-done__mark path,
   .spot__card {

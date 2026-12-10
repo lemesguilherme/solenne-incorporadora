@@ -74,9 +74,10 @@ export function sala(ctx: Ctx) {
   }
   const closeAll = (except = -1) => cards.forEach((_, i) => i !== except && open(i, false))
   let now = 0
+  let touched = false // a pessoa já mexeu em algum ponto (some a dica e a ficha automática)
   const setNow = (i: number) => {
     now = i
-    nowN.textContent = `${pad2(i + 1)} de ${pad2(SPOTS.length)}`
+    nowN.textContent = `${pad2(i + 1)} de ${pad2(SPOTS.length)}${touched ? '' : ' · toque nos pontos da imagem'}`
     nowT.textContent = SPOTS[i].t
     nowD.textContent = SPOTS[i].d
     items.forEach((li, k) => li.classList.toggle('is-now', k === i))
@@ -88,8 +89,10 @@ export function sala(ctx: Ctx) {
       if (sheetMode()) {
         setNow(i)
         tapped = i
+        touched = true
         return
       }
+      touched = true
       const on = pinned !== i
       closeAll(on ? i : -1)
       pinned = on ? i : -1
@@ -98,6 +101,7 @@ export function sala(ctx: Ctx) {
     if (fine) {
       items[i].addEventListener('pointerenter', () => {
         if (pinned >= 0 || sheetMode()) return
+        touched = true
         closeAll(i)
         open(i, true)
       })
@@ -190,6 +194,20 @@ export function sala(ctx: Ctx) {
 
   // Pontos: entram escalonados, saem juntos quando a câmera volta a andar
   const IN = 3.5
+  // Descoberta: cada ponto dá um pulso ao terminar de entrar (só na primeira vez); no desktop, a ficha
+  // da luminária abre sozinha por um instante quando todos já entraram (no modo gravação, por posição
+  // do scroll, para o vídeo ser determinístico)
+  const hello = new Set<number>()
+  const AUTO = 3 // luminária, no centro do quadro
+  const AUTO_AT = SHOW + (SPOTS.length - 1) * IN + 10
+  let autoDone = false
+  let autoOpen = false
+  const auto = (on: boolean) => {
+    if (on === autoOpen) return
+    autoOpen = on
+    if (on && (pinned >= 0 || touched || cards.some((c) => !c.hidden))) return
+    open(AUTO, on)
+  }
   let panning = false
   ctx.on((v) => {
     const vis = v >= SHOW && v < S.to + 6
@@ -221,7 +239,20 @@ export function sala(ctx: Ctx) {
       const a = clamp01((v - SHOW - i * IN) / 6) * (1 - out)
       li.style.opacity = String(a)
       li.style.setProperty('--in', String(a))
+      if (a >= 1 && !hello.has(i)) {
+        hello.add(i)
+        li.classList.add('is-hello')
+        setTimeout(() => li.classList.remove('is-hello'), 1900)
+      }
     })
+    if (!sheetMode()) {
+      if (ctx.rec) auto(v >= AUTO_AT && v < AUTO_AT + 18 && out === 0)
+      else if (!autoDone && v >= AUTO_AT && v < S.to - 6) {
+        autoDone = true
+        auto(true)
+        setTimeout(() => auto(false), 2600)
+      }
+    }
     hint.style.opacity = String(clamp01((v - SHOW - 6) / 8) * (1 - out))
     sheet.style.opacity = String(clamp01((v - SHOW) / 6) * (1 - out))
     const best = place(film.frame)
