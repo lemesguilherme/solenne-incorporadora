@@ -6,6 +6,8 @@ o filme termina na piscina de borda infinita, à noite.
 
 **Marca fictícia; imagens ilustrativas. Projeto conceito por LemesCode.**
 
+No ar: https://solenne-incorporadora.vercel.app
+
 ## Stack
 
 - Vite + TypeScript, sem framework
