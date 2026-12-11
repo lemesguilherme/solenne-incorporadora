@@ -1,26 +1,27 @@
 // Etapa 2, fachada interativa: "Escolha seu andar".
-// Uma camada modal sobre o filme, com a mesma imagem do repouso de Pavimentos (o keyframe 02) no mesmo
-// enquadramento (cover + posição do quadro, src/explore/data.ts → frameRect). As faixas dos andares vêm
-// de src/floors.json e são desenhadas num SVG com o viewBox do quadro lógico, dentro do mesmo retângulo
-// da imagem: acompanham a fachada em qualquer tela.
+// Uma camada modal sobre o filme, com a torre inteira vista de frente, em cover (src/explore/data.ts →
+// frameRect). As faixas dos andares vêm de src/floors.json e são desenhadas num SVG com o viewBox do
+// quadro lógico, dentro do mesmo retângulo da imagem: acompanham a fachada em qualquer tela. Onde a
+// imagem sobra na vertical (tela larga e baixa, ou a gaveta do celular), a fachada desliza só o que
+// falta para o andar escolhido e a sua etiqueta ficarem inteiros na área livre.
 // - trilho vertical (role=slider): setas, Home/End, PageUp/PageDown; Enter abre a planta
-// - ficha do andar (no celular, gaveta na base; a fachada sobe para a faixa não ficar atrás dela)
+// - ficha do andar (no celular, gaveta na base)
 // - pontos de vista: Aérea e Rua entram pelo óculo (T3); Entardecer ↔ Hora azul é um crossfade em dois
-//   tempos sobre a mesma torre (o céu escurece, depois as janelas acendem)
+//   tempos entre fotos da mesma tomada (o céu escurece, depois as janelas acendem)
 // - "Explorar planta": a faixa do andar se abre até a tela cheia (T2) e mostra a planta 3D
 // - "Vista do andar": panorama arrastável com a vista daquela altura
 // Nada daqui é baixado antes do clique em "Escolha seu andar" (src/main.ts importa este módulo sob demanda).
 import gsap from 'gsap'
 import './explore.css'
 import { fitOpsz } from '../opsz'
-import { ALT_VIEWS, BANDS, FLOORS, FRONT, REF, TOWER, VIEWS, floorView, frameRect, ord, pick, typoOf, viewOf, type TypoKey, type ViewKey } from './data'
+import { ALT_VIEWS, BANDS, FLOORS, FRONT, REF, TOWER, TYPOS, VIEWS, floorView, frameRect, ord, pick, typoOf, viewOf, type Series, type TypoKey, type ViewKey } from './data'
 import { announce, clamp, el, picture, ready, reducedMotion, trap } from './dom'
 import { oculus as fxOculus } from './fx'
 import { openPlan, warmPlan } from './plan'
 
 export type ExploreOpts = { typo?: TypoKey; trigger?: HTMLElement | null; pause?: () => void; resume?: () => void }
 
-const START: Record<TypoKey, number> = { garden: 1, tipo: 15, cobertura: 23 }
+const START: Record<TypoKey, number> = { garden: 1, tipo: 11, cobertura: TYPOS.cobertura.floors[0] }
 const isFront = (v: ViewKey) => v === 'entardecer' || v === 'noite'
 let active = false
 
@@ -99,18 +100,18 @@ export function openExplore(opts: ExploreOpts = {}) {
   const radios = [...root.querySelectorAll<HTMLButtonElement>('.ex__views button')]
   const ticks = [...root.querySelectorAll<HTMLElement>('.ex__ticks i')]
 
-  // ---- imagens da fachada: o dia é a mesma imagem que o filme já baixou; a noite só entra quando pedida
+  // ---- imagens da fachada: a hora azul só entra quando pedida
   const isTall = tall()
-  const crop = isTall ? FRONT.crop : { x: 0, w: REF.w }
+  const crop = isTall ? FRONT.tall : { x: 0, w: REF.w }
+  const src = (s: Series) => (isTall ? `${s.base}-p` : pick(s))
   imgs.style.left = `${(crop.x / REF.w) * 100}%`
   imgs.style.width = `${(crop.w / REF.w) * 100}%`
-  imgs.innerHTML = picture(isTall ? FRONT.day.tall : FRONT.day.wide, 'A torre Ourela no fim da tarde, vista de frente', 'ex__img is-day')
+  imgs.innerHTML = picture(src(FRONT.day), 'A torre Ourela no fim da tarde, vista de frente, do jardim à cobertura', 'ex__img is-day')
   let nightOff: HTMLImageElement | undefined
   let nightOn: HTMLImageElement | undefined
   const loadNight = () => {
     if (!nightOff) {
-      const sfx = isTall ? '-p' : ''
-      imgs.insertAdjacentHTML('beforeend', picture(FRONT.night.off + sfx, '', 'ex__img is-off') + picture(FRONT.night.on + sfx, '', 'ex__img is-on'))
+      imgs.insertAdjacentHTML('beforeend', picture(src(FRONT.off), '', 'ex__img is-off') + picture(src(FRONT.on), '', 'ex__img is-on'))
       nightOff = imgs.querySelector<HTMLImageElement>('.is-off')!
       nightOn = imgs.querySelector<HTMLImageElement>('.is-on')!
     }
@@ -125,7 +126,7 @@ export function openExplore(opts: ExploreOpts = {}) {
   let view: ViewKey = 'entardecer'
   let lastFront: ViewKey = 'entardecer'
   let rect = frameRect(innerWidth, innerHeight, isTall)
-  let lift = 0 // px que a fachada sobe no celular para a faixa aparecer acima da gaveta
+  let lift = 0 // px que a fachada sobe em relação ao centro, para o andar escolhido ficar na área livre
 
   const layout = () => {
     rect = frameRect(innerWidth, innerHeight, isTall)
@@ -134,48 +135,65 @@ export function openExplore(opts: ExploreOpts = {}) {
   }
   const bandBox = (n: number) => {
     const b = BANDS[n]
-    if (!b) return null
     return { x: rect.x + TOWER.x0 * rect.s, y: rect.y + b.y0 * rect.s - lift, w: (TOWER.x1 - TOWER.x0) * rect.s, h: (b.y1 - b.y0) * rect.s }
   }
-  const place = () => {
-    const b = BANDS[floor]
-    // no celular a gaveta cobre a base: a fachada sobe até a faixa ficar na área livre
+  const views = q('.ex__views')
+  const top = q('.ex__top')
+  /** Área livre para a faixa e a etiqueta: abaixo do título (quando ele passa por cima da torre) e acima
+   *  da gaveta e dos pontos de vista. */
+  const safe = () => {
     const sheet = mq.matches ? card.offsetHeight : 0
+    const x0 = rect.x + TOWER.x0 * rect.s
+    const x1 = rect.x + TOWER.x1 * rect.s
+    const over = (r: DOMRect) => r.right > x0 - 12 && r.left < x1 + 12
+    const head = top.querySelector('div')!.getBoundingClientRect()
+    const vr = views.getBoundingClientRect()
+    const y0 = over(head) ? head.bottom + 10 : mq.matches ? 64 : Math.min(40, innerHeight * 0.05)
+    const y1 = Math.min(innerHeight - sheet, over(vr) && vr.height ? vr.top : innerHeight) - 12
+    return { sheet, y0, y1 }
+  }
+  /** `pan`: a fachada pode deslizar (falso quando o andar veio do cursor sobre a torre: a imagem não
+   *  pode andar debaixo dele). */
+  const place = (pan = true) => {
+    const b = BANDS[floor]
+    const { sheet, y0, y1 } = safe()
     root.style.setProperty('--sheet', `${sheet}px`)
-    const free = innerHeight - sheet
-    const yc = b ? rect.y + ((b.y0 + b.y1) / 2) * rect.s : rect.y + rect.h
-    lift = mq.matches && isFront(view) ? clamp(yc - free * 0.6, 0, Math.max(0, sheet - 6)) : 0
+    const th = tag.offsetHeight
+    const tw = tag.offsetWidth
+    if (pan && b) {
+      // o menor deslize que põe a faixa (e a etiqueta, um pouco mais alta que ela) no miolo da área livre,
+      // longe das bordas; o limite é a própria imagem, que nunca descobre o fundo
+      const half = Math.max(0, th - (b.y1 - b.y0) * rect.s) / 2 + (tw + 36 > rect.x + TOWER.x0 * rect.s ? th + 8 : 0)
+      const m = (y1 - y0) * 0.2
+      const up = rect.y + b.y0 * rect.s - half - (y0 + m) // lift máximo: o topo da faixa no limite de cima
+      const down = rect.y + b.y1 * rect.s + half - (y1 - m) // lift mínimo: a base da faixa no de baixo
+      lift = clamp(clamp(lift, down, Math.max(down, up)), rect.y, Math.max(rect.y, rect.y + rect.h - (innerHeight - sheet)))
+    }
     frame.style.transform = `translate3d(0, ${-lift}px, 0)`
     const on = isFront(view)
     svg.style.visibility = on ? 'visible' : 'hidden'
-    if (!on) return void (tag.style.visibility = 'hidden')
-    if (b) {
-      band.setAttribute('visibility', 'visible')
-      const w = TOWER.x1 - TOWER.x0
-      band.querySelector('rect')!.setAttribute('x', String(TOWER.x0))
-      band.querySelector('rect')!.setAttribute('y', String(b.y0))
-      band.querySelector('rect')!.setAttribute('width', String(w))
-      band.querySelector('rect')!.setAttribute('height', String(b.y1 - b.y0))
-      const d = `M${TOWER.x0} ${b.y0}h${w}M${TOWER.x0} ${b.y1}h${w}`
-      band.querySelector('.rim')!.setAttribute('d', d)
-      band.querySelector('.glint')!.setAttribute('d', d)
-    } else band.setAttribute('visibility', 'hidden')
-    // etiqueta: à direita da faixa; sem espaço, à esquerda. Abaixo do quadro: na base da torre.
+    if (!on || !b) return void (tag.style.visibility = 'hidden')
+    band.setAttribute('visibility', 'visible')
+    const w = TOWER.x1 - TOWER.x0
+    const r = band.querySelector('rect')!
+    r.setAttribute('x', String(TOWER.x0))
+    r.setAttribute('y', String(b.y0))
+    r.setAttribute('width', String(w))
+    r.setAttribute('height', String(b.y1 - b.y0))
+    const d = `M${TOWER.x0} ${b.y0}h${w}M${TOWER.x0} ${b.y1}h${w}`
+    band.querySelector('.rim')!.setAttribute('d', d)
+    band.querySelector('.glint')!.setAttribute('d', d)
+    // etiqueta: à direita da faixa; sem espaço, à esquerda; sem espaço dos dois lados (celular estreito),
+    // por cima da faixa, encostada na borda. Sempre inteira dentro da tela.
     tag.style.visibility = 'visible'
-    tag.dataset.below = String(!b)
     const box = bandBox(floor)
-    const tw = tag.offsetWidth
-    const th = tag.offsetHeight
-    if (box) {
-      const right = box.x + box.w + 18 + tw < innerWidth - (mq.matches ? 64 : 150)
-      const x = right ? box.x + box.w + 18 : Math.max(10, box.x - 18 - tw)
-      tag.dataset.side = right ? 'r' : 'l'
-      tag.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(box.y + box.h / 2 - th / 2)}px, 0)`
-    } else {
-      const cx = rect.x + ((TOWER.x0 + TOWER.x1) / 2) * rect.s
-      tag.dataset.side = 'b'
-      tag.style.transform = `translate3d(${Math.round(clamp(cx - tw / 2, 10, innerWidth - tw - 10))}px, ${Math.round(free - th - (mq.matches ? 74 : 28))}px, 0)`
-    }
+    const edge = mq.matches ? 62 : 150 // o trilho dos andares fica à direita
+    const side = box.x + box.w + 18 + tw < innerWidth - edge ? 'r' : box.x - 18 - tw > 10 ? 'l' : 'o'
+    const x = side === 'r' ? box.x + box.w + 18 : side === 'l' ? box.x - 18 - tw : Math.max(10, innerWidth - edge - tw)
+    // por cima: logo acima da faixa; no topo da área livre, logo abaixo dela
+    const y = side !== 'o' ? box.y + box.h / 2 - th / 2 : box.y - th - 8 >= y0 ? box.y - th - 8 : box.y + box.h + 8
+    tag.dataset.side = side
+    tag.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(clamp(y, 10, innerHeight - sheet - th - 8))}px, 0)`
   }
 
   const setText = (k: string, v: string) => (card.querySelector(`[data-c="${k}"]`)!.textContent = v)
@@ -195,7 +213,7 @@ export function openExplore(opts: ExploreOpts = {}) {
     setText('sol', t.sol)
     setText('view', viewOf(n))
     tag.querySelector('[data-t="n"]')!.textContent = ord(n)
-    tag.querySelector('[data-t="l"]')!.textContent = BANDS[n] ? t.name : `${t.name}, abaixo do quadro`
+    tag.querySelector('[data-t="l"]')!.textContent = t.name
     track.setAttribute('aria-valuenow', String(n))
     track.setAttribute('aria-valuetext', `${ord(n)} pavimento, ${t.name}`)
     thumb.style.setProperty('--p', String((n - 1) / (FLOORS - 1)))
@@ -203,12 +221,12 @@ export function openExplore(opts: ExploreOpts = {}) {
     ticks.forEach((i) => i.classList.toggle('on', Number(i.dataset.n) === n))
     root.dataset.typo = t.key
     if (how !== 'init') {
-      announce(live, `${ord(n)} pavimento. ${t.name}, ${t.area}, ${t.suites} suítes, ${t.vagas} vagas. ${BANDS[n] ? '' : 'Abaixo do quadro.'}`)
+      announce(live, `${ord(n)} pavimento. ${t.name}, ${t.area}, ${t.suites} suítes, ${t.vagas} vagas.`)
       if (!reduced && prev && prev.key !== t.key) gsap.fromTo(card.querySelectorAll('.ex__typo, .ex__dl'), { autoAlpha: 0.3 }, { autoAlpha: 1, duration: 0.4, ease: 'power1.out' })
       // escolher um andar numa vista sem faixas volta para a fachada de frente
       if (!isFront(view)) return void setView(lastFront)
     }
-    place()
+    place(how !== 'band')
   }
 
   hits.addEventListener('click', (e) => {
@@ -325,8 +343,7 @@ export function openExplore(opts: ExploreOpts = {}) {
   const goPlan = async () => {
     if (busy) return
     if (!isFront(view)) await setView(lastFront)
-    const box = bandBox(floor) ?? { x: rect.x + TOWER.x0 * rect.s, y: innerHeight - (mq.matches ? card.offsetHeight : 0) - 10, w: (TOWER.x1 - TOWER.x0) * rect.s, h: 8 }
-    openPlan({ typo: typoOf(floor).key, floor, from: box, zoom: frame, night: view === 'noite' })
+    openPlan({ typo: typoOf(floor).key, floor, from: bandBox(floor), zoom: frame, night: view === 'noite' })
   }
   go.addEventListener('click', goPlan)
   const warm = () => warmPlan(typoOf(floor).key)
@@ -360,18 +377,20 @@ export function openExplore(opts: ExploreOpts = {}) {
   const release = trap(root, close, track, back)
   gsap.fromTo(root, { opacity: 0 }, { opacity: 1, duration: reduced ? 0.15 : 0.5, ease: 'power1.out' })
   if (!reduced) gsap.from(root.querySelectorAll('.ex__top > div, .ex__card, .ex__rail, .ex__views'), { y: 14, opacity: 0, duration: 0.6, ease: 'power2.out', stagger: 0.06, delay: 0.12, clearProps: 'transform,opacity' })
-  requestAnimationFrame(place)
+  requestAnimationFrame(() => place())
   if (new URLSearchParams(location.search).has('perf')) (window as any).__ex = { select, setView, get floor() { return floor }, get view() { return view }, bandBox }
 }
 
-/** Vista do andar: panorama arrastável (mouse, toque e setas) sobre um quadro real do filme. */
+/** Vista do andar: panorama arrastável (mouse, toque e setas) com a fotografia daquela faixa de altura. */
 function openPano(n: number) {
   const v = floorView(n)
-  const small = matchMedia('(max-width: 760px)').matches
+  // folga para arrastar: a foto cobre a tela com 14% de sobra na dimensão que limita (em tela 16:9 isso
+  // dá ~130 px para cada lado). A série é escolhida já contando a ampliação, para não perder nitidez.
+  const ZOOM = 1.14
   const root = el(`
 <div class="pano" role="dialog" aria-modal="true" aria-labelledby="pano-title">
   <div class="pano__view" tabindex="0" role="img" aria-label="Vista aproximada do ${ord(n)} andar: ${v.note}. Arraste ou use as setas para olhar em volta.">
-    <img class="pano__img" src="${small ? v.small : v.wide}" alt="" draggable="false" />
+    ${picture(pick(v.img, ZOOM), '', 'pano__img')}
   </div>
   <div class="pano__bar">
     <p id="pano-title" class="pano__label"><b>Vista aproximada do ${ord(n)} andar</b><span>${v.note}</span></p>
@@ -381,36 +400,25 @@ function openPano(n: number) {
 </div>`)
   const viewEl = root.querySelector<HTMLElement>('.pano__view')!
   const img = root.querySelector<HTMLImageElement>('.pano__img')!
-  const [bx0, by0, bx1, by1] = v.box
-  const pos = { x: 0, y: 0, w: 0, h: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 }
+  img.draggable = false
+  const pos = { x: 0, y: 0, w: 0, h: 0, minX: 0, minY: 0 }
   const apply = () => (img.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`)
   const fit = (keep = false) => {
-    const vw = innerWidth
-    const vh = innerHeight
-    // a região da imagem cobre a tela com 28% de folga na dimensão que limita: sobra para arrastar
-    const s = Math.max(vw / (bx1 - bx0), vh / (by1 - by0)) * 1.28
-    pos.w = s
-    pos.h = (s * 9) / 16
-    // s é a largura da imagem inteira em px quando a região tem (bx1 − bx0) dela
-    const hImg = (s * 9) / 16
-    const sy = Math.max(vh / ((by1 - by0) * hImg), 1)
-    pos.w = s * sy
-    pos.h = hImg * sy
+    const fx = keep && pos.minX ? pos.x / pos.minX : 0.5
+    const fy = keep && pos.minY ? pos.y / pos.minY : 0.56 // um pouco abaixo do centro: mais chão, menos céu
+    pos.w = Math.ceil(Math.max(innerWidth, (innerHeight * 16) / 9) * ZOOM)
+    pos.h = Math.ceil((pos.w * 9) / 16)
     img.style.width = `${pos.w}px`
     img.style.height = `${pos.h}px`
-    pos.maxX = -bx0 * pos.w
-    pos.minX = vw - bx1 * pos.w
-    pos.maxY = -by0 * pos.h
-    pos.minY = vh - by1 * pos.h
-    if (!keep) {
-      pos.x = (pos.minX + pos.maxX) / 2
-      pos.y = (pos.minY + pos.maxY) / 2
-    }
-    move(0, 0)
+    pos.minX = innerWidth - pos.w
+    pos.minY = innerHeight - pos.h
+    pos.x = fx * pos.minX
+    pos.y = fy * pos.minY
+    apply()
   }
   const move = (dx: number, dy: number) => {
-    pos.x = clamp(pos.x + dx, Math.min(pos.minX, pos.maxX), Math.max(pos.minX, pos.maxX))
-    pos.y = clamp(pos.y + dy, Math.min(pos.minY, pos.maxY), Math.max(pos.minY, pos.maxY))
+    pos.x = clamp(pos.x + dx, pos.minX, 0)
+    pos.y = clamp(pos.y + dy, pos.minY, 0)
     apply()
   }
   let last: { x: number; y: number } | null = null
@@ -463,6 +471,7 @@ function openPano(n: number) {
   window.addEventListener('resize', onResize)
   const release = trap(root, close, root.querySelector<HTMLElement>('.pano__close'))
   gsap.fromTo(root, { opacity: 0 }, { opacity: 1, duration: 0.4 })
-  if (!reducedMotion()) ready(img).then(() => gsap.fromTo(pos, { x: pos.x + 40 }, { x: pos.x, duration: 1.4, ease: 'power2.out', onUpdate: apply }))
+  // a vista entra deslizando: mostra que há mais imagem para os lados
+  if (!reducedMotion()) ready(img).then(() => gsap.fromTo(pos, { x: Math.min(0, pos.x + 56) }, { x: pos.x, duration: 1.6, ease: 'power2.out', onUpdate: apply }))
   if (new URLSearchParams(location.search).has('perf')) (window as any).__pano = pos
 }
