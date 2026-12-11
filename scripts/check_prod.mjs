@@ -18,7 +18,7 @@ const page = await browser.newPage(
 )
 const errors = []
 const bad = []
-const frames = {} // pasta → quantidade (frames, frames-m, frames-mp, frames-p)
+const frames = {} // pasta → quantidade (frames, frames-l, frames-m, frames-mp, frames-p)
 const statics = { ok: 0, bad: [] } // /frames*/, /stills/, /assets/, /img/, /fonts/ e o Cache-Control de cada um
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
 page.on('pageerror', (e) => errors.push(e.message))

@@ -37,7 +37,7 @@ const fail = (msg) => {
 
 console.log('Trechos com fantasma:', JSON.stringify(GHOSTS))
 console.log('1) Arquivos publicados')
-for (const dir of ['frames', 'frames-m', 'frames-mp']) {
+for (const dir of ['frames', 'frames-l', 'frames-m', 'frames-mp']) {
   const files = readdirSync(`public/${dir}`).filter((f) => f.endsWith('.webp'))
   for (const f of files) {
     const i = parseInt(f, 10)

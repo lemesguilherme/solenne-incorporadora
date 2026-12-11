@@ -1,8 +1,12 @@
-# Gera os quadros do filme a partir dos 3 vídeos (1080p, 24 fps) e dos 4 keyframes (2720 px):
+# Gera os quadros do filme a partir dos 3 vídeos (1080p, 24 fps) e dos 4 keyframes (2720 px).
+# Cada quadro é composto em 1920 (passos 1–3 abaixo) e depois passa por um upscale 2× com Real-ESRGAN
+# e estabilização temporal (passo 4); as saídas saem da versão 3840 × 2160:
 #   public/frames/NNNN.webp     desktop, 1920 px
+#   public/frames-l/NNNN.webp   telas grandes / DPR 2, 2560 px (só onde a tela pede)
 #   public/frames-m/NNNN.webp   celular deitado / tablet, 1280 px
-#   public/frames-mp/NNNN.webp  celular em pé: janela 720 × 1080 da fonte, em resolução nativa,
-#                               centrada no assunto (só os quadros ímpares, que o celular baixa)
+#   public/frames-mp/NNNN.webp  celular em pé: a janela 720 × 1080 da fonte (1440 × 2160 na versão
+#                               ampliada), centrada no assunto, em 1080 × 1620 (só os quadros ímpares,
+#                               que o celular baixa)
 #   public/stills/*.webp        imagens de repouso em 2720 px (e o recorte em pé de cada uma)
 #   src/generated.json          mapa da sequência, caminho do recorte em pé e repousos
 #
@@ -16,10 +20,17 @@
 #    rampa, para a nitidez mudar aos poucos e nunca num salto.
 # 3) Estúdio: achata a vinheta do fundo para #D9D5CD exato (o --gesso da página), ajustando uma
 #    superfície polinomial só nos pixels de fundo, para o canvas sumir na página.
+# 4) Upscale 2× com Real-ESRGAN (realesr-general-x4v3, redução de ruído 0,5, em ncnn na GPU; o modelo
+#    sai de scripts/upscaler_model.py) e estabilização temporal: o detalhe fino de cada quadro é
+#    misturado ao do quadro anterior, compensado pelo movimento, para a textura não cintilar. O tom
+#    (passa-baixa) continua o do quadro composto, então as emendas e a gradação acertadas acima não
+#    mudam. O upscale fica em cache por conteúdo (scripts/.cache/up): só os quadros que mudaram rodam de novo.
 # Uso: npm run assets   (este script + build_previews.py)
+import hashlib
 import json
 import os
 import shutil
+import subprocess
 import time
 
 import cv2
@@ -90,10 +101,22 @@ PORTRAIT_KEYS = {
     "rooftop": [(64, 0.50), (189, 0.50)],
 }
 
-OUT, OUT_M, OUT_MP, OUT_S = "public/frames", "public/frames-m", "public/frames-mp", "public/stills"
+OUT, OUT_L, OUT_M, OUT_MP, OUT_S = "public/frames", "public/frames-l", "public/frames-m", "public/frames-mp", "public/stills"
 GEN = "src/generated.json"
 STATS = "scripts/.cache/stats.json"
 W, H = 1920, 1080
+
+# Upscale 2× (passo 4)
+UP_DIR = os.path.expanduser(os.environ.get("REALESRGAN_DIR", "~/tools/realesrgan-ncnn-vulkan"))
+UP_EXE = os.path.join(UP_DIR, "realesrgan-ncnn-vulkan.exe" if os.name == "nt" else "realesrgan-ncnn-vulkan")
+UP_MODEL = "realesr-general-dn50-x4"  # saída 4×, reduzida para 2× (filtro de área)
+UP_BATCH = 40  # quadros por chamada (a saída 4× em PNG ocupa ~50 MB por quadro no disco)
+COMPOSED, UP_CACHE = "scripts/.cache/composed", "scripts/.cache/up"
+W2, H2 = 2 * W, 2 * H
+STAB_A = 0.35  # peso do quadro anterior no detalhe fino
+STAB_SIGMA = 2.0  # px na grade 2×: separação entre detalhe fino e o resto
+TONE_SIGMA = 4.0  # px na grade 2×: abaixo disso o tom vem do quadro composto
+PORTRAIT_OUT = (1080, 1620)
 ONES = np.ones((H, W), np.float32)
 CORE = (slice(60, -60), slice(60, -60))  # miolo do quadro, para medir energia longe das bordas
 
@@ -249,6 +272,82 @@ def webp(path, bgr_u8, q):
     cv2.imwrite(path, bgr_u8, [cv2.IMWRITE_WEBP_QUALITY, q])
 
 
+def upscale_all(count):
+    """Upscale 2× de todos os quadros compostos, com cache por conteúdo. Devolve {g: caminho em 3840}."""
+    os.makedirs(UP_CACHE, exist_ok=True)
+    paths, todo = {}, {}
+    for g in range(1, count + 1):
+        im = cv2.imread(os.path.join(COMPOSED, f"{g:04d}.png"))
+        key = hashlib.sha1(UP_MODEL.encode() + im.tobytes()).hexdigest()[:20]
+        paths[g] = os.path.join(UP_CACHE, key + ".png")
+        if not os.path.exists(paths[g]):
+            todo[key] = g
+    print(f"upscale: {len(todo)} de {count} quadros fora do cache")
+    if todo and not os.path.exists(UP_EXE):
+        raise SystemExit(f"Real-ESRGAN não encontrado em {UP_DIR} (veja scripts/upscaler_model.py)")
+    keys = list(todo)
+    t0 = time.time()
+    for b in range(0, len(keys), UP_BATCH):
+        src, dst = "scripts/.cache/up_in", "scripts/.cache/up_out"
+        for d in (src, dst):
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d)
+        for k in keys[b:b + UP_BATCH]:
+            shutil.copy(os.path.join(COMPOSED, f"{todo[k]:04d}.png"), os.path.join(src, k + ".png"))
+        # o executável procura o modelo em models/, ao lado dele
+        subprocess.run([UP_EXE, "-i", src, "-o", dst, "-n", UP_MODEL, "-s", "4", "-f", "png"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for k in keys[b:b + UP_BATCH]:
+            big = cv2.imread(os.path.join(dst, k + ".png"))
+            cv2.imwrite(os.path.join(UP_CACHE, k + ".png"), cv2.resize(big, (W2, H2), interpolation=cv2.INTER_AREA),
+                        [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        print(f"  upscale {min(b + UP_BATCH, len(keys))}/{len(keys)}  {time.time() - t0:.0f}s")
+    for d in ("scripts/.cache/up_in", "scripts/.cache/up_out"):
+        shutil.rmtree(d, ignore_errors=True)
+    # o cache guarda só a versão atual de cada quadro
+    keep = {os.path.basename(p) for p in paths.values()}
+    for f in os.listdir(UP_CACHE):
+        if f not in keep:
+            os.remove(os.path.join(UP_CACHE, f))
+    return paths
+
+
+class Stabilizer:
+    """Estabilização temporal do detalhe fino na grade 2×: hf = (1 − a)·hf_atual + a·warp(hf_anterior),
+    com o movimento medido (fluxo óptico DIS) nos quadros compostos em 1920. Onde o fluxo não é
+    confiável (ida e volta não batem por mais de 0,5 px: oclusões, bordas que entram) fica o atual."""
+
+    def __init__(self):
+        self.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+        gx, gy = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
+        gx2, gy2 = np.meshgrid(np.arange(W2, dtype=np.float32), np.arange(H2, dtype=np.float32))
+        self.grid, self.grid2 = (gx, gy), (gx2, gy2)
+        self.reset()
+
+    def reset(self):
+        self.prev = None  # (cinza 1920 do quadro composto, detalhe fino estabilizado em 3840)
+
+    def __call__(self, composed, up):
+        lo = cv2.GaussianBlur(up, (0, 0), STAB_SIGMA)
+        hf = up - lo
+        g = cv2.cvtColor(composed, cv2.COLOR_BGR2GRAY)
+        if self.prev is not None:
+            pg, phf = self.prev
+            fw = self.dis.calc(g, pg, None)  # atual → anterior
+            bw = self.dis.calc(pg, g, None)
+            gx, gy = self.grid
+            bw_at = cv2.remap(bw, gx + fw[..., 0], gy + fw[..., 1], cv2.INTER_LINEAR)
+            ok = (np.hypot(fw[..., 0] + bw_at[..., 0], fw[..., 1] + bw_at[..., 1]) < 0.5).astype(np.float32)
+            ok = cv2.GaussianBlur(cv2.erode(ok, np.ones((3, 3), np.uint8)), (0, 0), 1.5)
+            fw2 = cv2.resize(fw, (W2, H2)) * 2
+            gx2, gy2 = self.grid2
+            warped = cv2.remap(phf, gx2 + fw2[..., 0], gy2 + fw2[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+            a = (STAB_A * cv2.resize(ok, (W2, H2)))[..., None]
+            hf = (1 - a) * hf + a * warped
+        self.prev = (g, hf)
+        return lo + hf
+
+
 def main():
     t0 = time.time()
     # Mapa da sequência (1-based)
@@ -346,13 +445,13 @@ def main():
     xs = np.clip(xs, half, 1 - half)
     crop_x = np.round(xs * W - PORTRAIT_W / 2).astype(int)  # px da fonte 1920
 
-    # 3) Quadros
-    for d in (OUT, OUT_M, OUT_MP, OUT_S):
+    # 3) Quadros compostos, em 1920 (scripts/.cache/composed)
+    for d in (OUT, OUT_L, OUT_M, OUT_MP, OUT_S, COMPOSED):
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
     os.makedirs(os.path.dirname(STATS), exist_ok=True)
     stats = []
-    sizes = {OUT: 0, OUT_M: 0, OUT_MP: 0}
+    sizes = {OUT: 0, OUT_L: 0, OUT_M: 0, OUT_MP: 0}
     for v in VIDEOS:
         ns = {n for (_, vv, n) in seq if vv == v}
         cap = cv2.VideoCapture(VIDEOS[v])
@@ -398,19 +497,43 @@ def main():
                     m = mask_at(n)[..., None]
                     f = m * flatten(f) + (1 - m) * GESSO[::-1]
                 out = np.clip(f + 0.5, 0, 255).astype(np.uint8)
-                p = f"{g:04d}.webp"
-                webp(os.path.join(OUT, p), out, 82)
-                webp(os.path.join(OUT_M, p), cv2.resize(out, (1280, 720), interpolation=cv2.INTER_AREA), 74)
-                sizes[OUT] += os.path.getsize(os.path.join(OUT, p))
-                sizes[OUT_M] += os.path.getsize(os.path.join(OUT_M, p))
-                if g % 2 == 1:  # o celular carrega 1, 3, 5…
-                    x0 = crop_x[g - 1]
-                    webp(os.path.join(OUT_MP, p), out[:, x0:x0 + PORTRAIT_W], 80)
-                    sizes[OUT_MP] += os.path.getsize(os.path.join(OUT_MP, p))
+                cv2.imwrite(os.path.join(COMPOSED, f"{g:04d}.png"), out, [cv2.IMWRITE_PNG_COMPRESSION, 1])
                 stats.append({"g": g, "video": v, "n": n, "w": round(wsum, 3)})
                 if g % 50 == 0:
                     print(f"  {g}/{count}  {time.time() - t0:.0f}s")
             n += 1
+
+    # 4) Upscale 2×, estabilização temporal e saídas
+    ups = upscale_all(count)
+    stab = Stabilizer()
+    cuts = {s["from"] for s in segs if s["cut"]}
+    for g in range(1, count + 1):
+        if g in cuts:  # nada atravessa um corte, nem a estabilização
+            stab.reset()
+        comp = cv2.imread(os.path.join(COMPOSED, f"{g:04d}.png"))
+        up = cv2.imread(ups[g]).astype(np.float32)
+        # o tom (passa-baixa) é o do quadro composto; do upscale vem só o detalhe
+        base = cv2.resize(comp, (W2, H2), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+        up = lowpass(base, TONE_SIGMA) + up - lowpass(up, TONE_SIGMA)
+        f = stab(comp, up)
+        seg, v, n = seq[g - 1]
+        if seg == "studio":  # fora da maquete, o gesso exato (o upscale não pode deixar grão no fundo)
+            m = cv2.resize(mask_at(n), (W2, H2), interpolation=cv2.INTER_LINEAR)[..., None]
+            f = m * f + (1 - m) * GESSO[::-1]
+        out = np.clip(f + 0.5, 0, 255).astype(np.uint8)
+        p = f"{g:04d}.webp"
+        webp(os.path.join(OUT, p), cv2.resize(out, (W, H), interpolation=cv2.INTER_AREA), 82)
+        webp(os.path.join(OUT_L, p), cv2.resize(out, (2560, 1440), interpolation=cv2.INTER_AREA), 80)
+        webp(os.path.join(OUT_M, p), cv2.resize(out, (1280, 720), interpolation=cv2.INTER_AREA), 74)
+        for d in (OUT, OUT_L, OUT_M):
+            sizes[d] += os.path.getsize(os.path.join(d, p))
+        if g % 2 == 1:  # o celular carrega 1, 3, 5…
+            x0 = 2 * crop_x[g - 1]
+            crop = cv2.resize(out[:, x0:x0 + 2 * PORTRAIT_W], PORTRAIT_OUT, interpolation=cv2.INTER_AREA)
+            webp(os.path.join(OUT_MP, p), crop, 80)
+            sizes[OUT_MP] += os.path.getsize(os.path.join(OUT_MP, p))
+        if g % 50 == 0:
+            print(f"  saídas {g}/{count}  {time.time() - t0:.0f}s")
 
     # 4) Imagens de repouso em 2720: mesmo princípio (tom do quadro-âncora, textura do keyframe)
     stills = []

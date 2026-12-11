@@ -63,6 +63,14 @@ imagem-chave, alinhada quadro a quadro, e a cor continua a do vídeo.
 No estúdio, a vinheta do fundo da maquete é achatada exatamente para a cor da página. Assim, o quadro
 pode ficar menor que a tela sem aparecer a borda.
 
+### Resolução
+
+Depois de composto, cada quadro passa por um upscale 2× com Real-ESRGAN e estabilização temporal: o
+detalhe fino de cada quadro é misturado ao do anterior, compensado pelo movimento, para a textura não
+cintilar no scroll. O tom continua o do quadro composto. Da versão de 3840 px saem as séries de 1920
+(desktop), 2560 (telas em que o quadro passa de ~2100 px físicos, como um MacBook) e 1280 (celular
+deitado e carga inicial). Cada aparelho baixa só a sua.
+
 ### Overlays presos à imagem
 
 A faixa dos andares e os pontos da sala são marcados numa imagem-chave e seguem a câmera: o
@@ -78,8 +86,8 @@ aparelho. As linhas animadas só se movem por translação.
 
 ### Celular
 
-Em pé, o celular baixa um recorte próprio de cada quadro (720 × 1080 px da fonte, em resolução nativa),
-centrado no assunto. A pista de scroll fica 30% mais longa no toque. Ao soltar o dedo, o deslize tem
+Em pé, o celular baixa um recorte próprio de cada quadro (a janela de 720 × 1080 px da fonte, em
+1080 × 1620 vindos da versão ampliada), centrado no assunto. A pista de scroll fica 30% mais longa no toque. Ao soltar o dedo, o deslize tem
 distância proporcional à velocidade e pousa no ponto de repouso à frente, quando ele está perto.
 
 ## Stack
@@ -102,7 +110,10 @@ npm run preview
 
 Os quadros já processados estão em `public/`. Para refazer o processamento a partir dos vídeos originais (que
 não estão no repositório), use `npm run assets` (Python 3.10+ com numpy, opencv-python e pillow, mais o
-ffmpeg).
+ffmpeg). O upscale usa o executável ncnn-vulkan do Real-ESRGAN (release v0.2.5.0, fora do repositório,
+em `REALESRGAN_DIR`, padrão `~/tools/realesrgan-ncnn-vulkan`) com o modelo que
+`python scripts/upscaler_model.py` prepara (requer torch e pnnx). O resultado fica em cache em
+`scripts/.cache/up`, e só os quadros que mudaram passam de novo pela GPU.
 
 ## Verificações
 

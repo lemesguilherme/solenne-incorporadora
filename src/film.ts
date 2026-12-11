@@ -37,9 +37,13 @@ export type Camera = {
 const EDGE_FEATHER = 160
 
 const pad = (i: number) => String(i).padStart(4, '0')
-const src = (i: number, mobile: boolean) => `/${mobile ? 'frames-m' : 'frames'}/${pad(i)}.webp`
-// Celular em pé: janela de 720 × 1080 px da fonte em resolução nativa, com o centro seguindo o assunto
-// quadro a quadro (scripts/build_frames.py). Desenhada na mesma sub-área do quadro lógico de onde saiu.
+// Séries de quadros: 1280 (celular deitado, tablet e a carga inicial), 1920 (desktop) e 2560 (telas
+// em que o quadro ocupa mais de ~2100 px físicos: DPR 2 ou monitores grandes)
+const src = (i: number, dir: string) => `/${dir}/${pad(i)}.webp`
+const LARGE_PX = 2100
+// Celular em pé: a janela de 720 × 1080 px da fonte (em 1080 × 1620, vinda da versão ampliada 2×), com
+// o centro seguindo o assunto quadro a quadro (scripts/build_frames.py). Desenhada na mesma sub-área do
+// quadro lógico de onde saiu.
 const PT = gen.portrait
 const P = gen.previews // atlas: algumas prévias de cada trecho, numa grade `cols` × n
 type Rect = { x: number; y: number; w: number; h: number }
@@ -135,6 +139,9 @@ export class Film {
    */
   load(onProgress: (p: number) => void, opts: { firstFull: number }): { ready: Promise<void>; all: Promise<void> } {
     const mobile = this.step === 2
+    // largura física do quadro em cover (a série é escolhida uma vez, na carga)
+    const coverPx = Math.max(this.w, (this.h * FRAME_W) / FRAME_H) * this.dpr
+    const fullDir = mobile ? 'frames-m' : coverPx > LARGE_PX ? 'frames-l' : 'frames'
     const fullSet: number[] = []
     for (let i = 1; i <= FRAME_COUNT; i++) if (this.loads(i)) fullSet.push(i)
     type Task = { i: number; tier: Tier } | { atlas: true } | { still: number }
@@ -212,7 +219,7 @@ export class Film {
         img.src = this.portrait && !this.stills[t.still].full ? s.portrait.file : s.file
       } else {
         crop = t.tier === Tier.Full && this.portrait
-        img.src = crop ? `${PT.dir}/${pad(t.i)}.webp` : t.tier === Tier.Full ? src(t.i, mobile) : src(t.i, true)
+        img.src = crop ? `${PT.dir}/${pad(t.i)}.webp` : src(t.i, t.tier === Tier.Full ? fullDir : 'frames-m')
       }
       const finish = () => {
         if (img.naturalWidth > 0) {

@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "headers": [
     {
-      "source": "/(frames|frames-m|frames-mp|frames-p)/(.*)",
+      "source": "/(frames|frames-l|frames-m|frames-mp|frames-p)/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     },
     {
