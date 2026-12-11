@@ -108,23 +108,41 @@ export function openRooms(o: RoomsOpts) {
     if (k) go(k)
   })
 
-  const caption = (k: AmbKey) => {
-    const a = AMBS.find((x) => x.key === k)!
-    const w = where(k)!
-    q('[data-r="where"]').textContent = `${w.room.label} · ${String(w.room.area).replace('.', ',')} m²`
-    q('[data-r="title"]').textContent = a.label
-    q('[data-r="text"]').textContent = a.text
+  // A aba marca o destino na hora do clique; o título, a legenda e o minimapa só trocam no meio da
+  // passagem, quando a imagem já está chegando ao outro ambiente: saem, trocam e entram de novo.
+  const select = (k: AmbKey) => {
     tabs.forEach((t) => {
       const on = t.dataset.amb === k
       t.setAttribute('aria-selected', String(on))
       t.tabIndex = on ? 0 : -1
     })
     q('#rm-panel').setAttribute('aria-labelledby', `rm-tab-${k}`)
-    drawMap(k)
+  }
+  const lines = [...root.querySelectorAll<HTMLElement>('[data-r="where"], [data-r="title"], [data-r="text"]')]
+  const mapBox = q('.rm__map')
+  let capTl: gsap.core.Timeline | undefined
+  const caption = (k: AmbKey, soft = false) => {
+    const a = AMBS.find((x) => x.key === k)!
+    const w = where(k)!
+    const write = () => {
+      q('[data-r="where"]').textContent = `${w.room.label} · ${String(w.room.area).replace('.', ',')} m²`
+      q('[data-r="title"]').textContent = a.label
+      q('[data-r="text"]').textContent = a.text
+      drawMap(k)
+    }
+    capTl?.progress(1).kill()
+    if (!soft || reduced) return write()
+    capTl = gsap
+      .timeline()
+      .to(lines, { autoAlpha: 0, y: -8, duration: 0.26, ease: 'power1.in', stagger: 0.03 })
+      .to(mapBox, { autoAlpha: 0, duration: 0.26, ease: 'power1.in' }, 0)
+      .add(write)
+      .fromTo(lines, { y: 10 }, { autoAlpha: 1, y: 0, duration: 0.5, ease: 'power2.out', stagger: 0.05, clearProps: 'transform' })
+      .to(mapBox, { autoAlpha: 1, duration: 0.5, ease: 'power1.out' }, '<')
   }
 
   // ---- filme do percurso
-  const playClip = (from: AmbKey, to: AmbKey, next: HTMLElement, prev: HTMLElement) =>
+  const playClip = (from: AmbKey, to: AmbKey, next: HTMLElement, prev: HTMLElement, onMid: () => void) =>
     new Promise<boolean>((done) => {
       const clip = CLIPS[`${from}-${to}`]
       const size = small ? 720 : 1080
@@ -158,8 +176,15 @@ export function openRooms(o: RoomsOpts) {
             .then(() => {
               root.dataset.playing = '1'
               gsap.to(video, { opacity: 1, duration: 0.3, ease: 'none' })
+              // meio do percurso: a emenda, quando há; senão, a metade do filme
+              const mid = clip.cut ?? (video.duration || clip.frames / clip.fps) / 2
+              let told = false
               const watch = () => {
                 if (settled) return
+                if (!told && video.currentTime >= mid - 0.2 * RATE) {
+                  told = true
+                  onMid()
+                }
                 // a emenda: o montante leva 0,34 s para fechar; fecha 0,14 s (de filme) antes do corte e só abre depois dele
                 if (clip.cut != null && !covered && video.currentTime >= clip.cut - (0.34 * RATE + 0.14)) {
                   covered = true
@@ -202,7 +227,13 @@ export function openRooms(o: RoomsOpts) {
     if (closed) return
     cur = k
     root.dataset.amb = k
-    caption(k)
+    select(k)
+    let told = false
+    const tell = () => {
+      if (told || closed) return
+      told = true
+      caption(k, !first && !!from)
+    }
     announce(live, `${AMBS.find((a) => a.key === k)!.label}. ${AMBS.find((a) => a.key === k)!.text}`)
     if (first || !from) {
       next.hidden = false
@@ -210,11 +241,13 @@ export function openRooms(o: RoomsOpts) {
       const prev = layers.get(from)!
       drift?.pause()
       const filmed = !reduced && !saver && CLIPS[`${from}-${k}`]
-      if (!(filmed && (await playClip(from, k, next, prev)))) {
+      if (!(filmed && (await playClip(from, k, next, prev, tell)))) {
         stage.insertBefore(next, video)
+        gsap.delayedCall(reduced ? 0 : 0.3, tell) // o óculo já passou do meio da tela
         await oculus(next, prev, ring, reduced, [0.5, 0.46])
       }
     }
+    tell()
     kenBurns(next)
     busy = false
   }

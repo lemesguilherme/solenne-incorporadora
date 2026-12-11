@@ -5,7 +5,7 @@
 // uma lista de botões: nada do que a planta oferece se perde.
 import gsap from 'gsap'
 import { fitOpsz } from '../opsz'
-import { AMBS, PLANS, TYPOS, ambOf, ord, type AmbKey, type Room, type TypoKey } from './data'
+import { deTypo, AMBS, PLANS, TYPOS, ambOf, ord, type AmbKey, type Room, type TypoKey } from './data'
 import { announce, el, picture, ready, reducedMotion, trap } from './dom'
 import { unfold, type Box } from './fx'
 import { openRooms } from './rooms'
@@ -60,21 +60,23 @@ export function openPlan(o: PlanOpts) {
   const root = el(`
 <div class="pl" role="dialog" aria-modal="true" aria-labelledby="pl-title" data-mode="${use3d ? '3d' : 'poster'}">
   <div class="pl__stage">
-    <div class="pl__poster">${picture(poster(o.typo), use3d ? '' : `Planta do ${typo.name} em perspectiva, com os ambientes mobiliados`, 'pl__img')}</div>
-    ${use3d ? `<canvas class="pl__canvas" tabindex="0" role="img" aria-label="Planta em 3D do ${typo.name}. Arraste para girar, use a roda ou a pinça para aproximar. Os ambientes estão nos botões a seguir."></canvas>` : ''}
+    <div class="pl__poster">${picture(poster(o.typo), use3d ? '' : `Planta ${deTypo(typo)} em perspectiva, com os ambientes mobiliados`, 'pl__img')}</div>
+    ${use3d ? `<canvas class="pl__canvas" tabindex="0" role="img" aria-label="Planta em 3D ${deTypo(typo)}. Arraste para girar, use a roda ou a pinça para aproximar. Os ambientes estão nos botões a seguir."></canvas>` : ''}
     <div class="pl__spots"></div>
   </div>
   <i class="rim rim--t" aria-hidden="true"></i><i class="rim rim--b" aria-hidden="true"></i>
   <header class="pl__top">
     <div>
       <p class="ex__eyebrow">Planta · ${typo.name} · ${total}</p>
-      <h2 id="pl-title" class="display pl__title">${duplex ? '23º e 24º' : ord(o.floor)} <em>pavimento${duplex ? 's' : ''}.</em></h2>
+      <h2 id="pl-title" class="display pl__title">${duplex ? `${ord(typo.floors[0])} e ${ord(typo.floors[1])}` : ord(o.floor)} <em>pavimento${duplex ? 's' : ''}.</em></h2>
+      <div class="pl__notes">
+        <p class="pl__hint" aria-hidden="true">${small() ? 'Um dedo gira · dois aproximam' : 'Arraste para girar · role para aproximar'}</p>
+        <p class="pl__status" role="status"></p>
+      </div>
     </div>
     <button type="button" class="ex__close pl__close" aria-label="Voltar à fachada"><span>Voltar à fachada</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
   </header>
   <p class="pl__tip" aria-hidden="true"><b></b><span></span></p>
-  <p class="pl__hint" aria-hidden="true">${small() ? 'Um dedo gira · dois aproximam' : 'Arraste para girar · role para aproximar'}</p>
-  <p class="pl__status" role="status"></p>
   <div class="pl__bar">
     ${
       use3d
@@ -91,8 +93,8 @@ export function openPlan(o: PlanOpts) {
       <span class="pl__label" id="pl-lvl">Pavimento</span>
       <div class="tog" role="radiogroup" aria-labelledby="pl-lvl">
         <button type="button" role="radio" aria-checked="true" data-level="all">Duplex</button>
-        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="0">23º</button>
-        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="1">24º</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="0">${ord(typo.floors[0])}</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="1">${ord(typo.floors[1])}</button>
       </div>
     </div>`
         : ''
@@ -209,7 +211,23 @@ export function openPlan(o: PlanOpts) {
   }
 
   // ---- abrir (T2) e fechar
-  const fitBar = () => root.style.setProperty('--bar', `${q('.pl__bar').offsetHeight}px`)
+  // Área livre da maquete, em px da tela: do fim do título (e do aviso) ao começo da barra de controles.
+  // Medida pelo layout (offset*), que não muda com as animações de entrada.
+  const area = () => {
+    const top = q('.pl__top')
+    const head = top.firstElementChild as HTMLElement
+    const notes = q('.pl__notes') // no desktop fica sob o botão de voltar; no celular, sob o título
+    const y0 = top.offsetTop + Math.max(head.offsetTop + head.offsetHeight, notes.offsetTop + notes.offsetHeight) + 8
+    const y1 = q('.pl__bar').offsetTop - 12
+    const x = small() ? 10 : Math.round(innerWidth * 0.04)
+    return { x0: x, y0, x1: innerWidth - x, y1: Math.max(y1, y0 + 140) }
+  }
+  const fitBar = () => {
+    root.style.setProperty('--bar', `${q('.pl__bar').offsetHeight}px`)
+    const a = area()
+    root.style.setProperty('--a0', `${a.y0}px`)
+    root.style.setProperty('--a1', `${innerHeight - a.y1}px`)
+  }
   const onResize = () => (fitBar(), api?.resize())
   const close = () => {
     if (closed) return
@@ -239,7 +257,7 @@ export function openPlan(o: PlanOpts) {
   }
   const opened = unfold(root, o.from, reduced)
   if (!reduced) gsap.from(root.querySelectorAll('.pl__top > *, .pl__bar > *'), { y: 12, opacity: 0, duration: 0.55, ease: 'power2.out', stagger: 0.05, delay: 0.75, clearProps: 'transform,opacity' })
-  announce(live, `Planta do ${typo.name}, ${total}.`)
+  announce(live, `Planta ${deTypo(typo)}, ${total}.`)
 
   if (!use3d || !canvas) return
   status.textContent = 'Montando a planta em 3D…'
@@ -251,7 +269,7 @@ export function openPlan(o: PlanOpts) {
         reduced,
         hour: Number(hour!.value),
         force: new URLSearchParams(location.search).get('gl') === '1',
-        lift: small() ? Math.min(0.16, (q('.pl__bar').offsetHeight - 96) / innerHeight / 2) : 0.035,
+        area,
         onFirstMove: () => root.classList.add('is-used'),
       })
     })
@@ -274,6 +292,7 @@ export function openPlan(o: PlanOpts) {
       spotsEl.remove()
       root.querySelectorAll('.pl__group:not(.pl__rooms)').forEach((g) => g.remove())
       q('.pl__hint').remove()
+      fitBar()
       q('.pl__bar').insertAdjacentHTML('afterbegin', '<p class="pl__note">Planta em imagem: a versão em 3D não pôde ser aberta neste aparelho.</p>')
     })
 }

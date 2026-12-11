@@ -26,7 +26,7 @@ export type SceneApi = {
 }
 const EXPLODE = 6.2
 
-export async function createScene(canvas: HTMLCanvasElement, url: string, plan: Plan, spots: Spot[], opts: { reduced: boolean; hour: number; lift: number; force: boolean; onFirstMove: () => void }): Promise<SceneApi> {
+export async function createScene(canvas: HTMLCanvasElement, url: string, plan: Plan, spots: Spot[], opts: { reduced: boolean; hour: number; area: () => { x0: number; y0: number; x1: number; y1: number }; force: boolean; onFirstMove: () => void }): Promise<SceneApi> {
   const small = matchMedia('(max-width: 760px)').matches
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !opts.force })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 2 : 2))
@@ -106,6 +106,8 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
   controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }
 
   let dirty = true
+  let moved = false
+  let framed = false
   let mode: LevelMode = 'all'
   const box = new THREE.Box3()
   const center = new THREE.Vector3()
@@ -118,19 +120,71 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
     box.getSize(size)
     radius = Math.hypot(size.x, size.z) / 2
   }
-  const fitDistance = () => {
-    const v = THREE.MathUtils.degToRad(camera.fov) / 2
-    const hfov = Math.atan(Math.tan(v) * camera.aspect)
-    return (radius / Math.sin(Math.min(v, hfov))) * (camera.aspect < 1 ? 1.16 : 0.92)
+  // Enquadramento: a caixa da maquete, vista da direção `dir` a uma distância d, projeta um retângulo na
+  // tela. Procura-se a menor distância em que esse retângulo cabe na área livre (entre o título e a barra
+  // de controles, src/explore/plan.ts → area), em qualquer proporção de tela; o centro do retângulo vai
+  // para o centro da área livre deslocando o quadro (setViewOffset), sem girar a câmera.
+  const probe = new THREE.PerspectiveCamera()
+  const corner = new THREE.Vector3()
+  const ndc = { x: 0, y: 0 } // centro da maquete projetada, em coordenadas normalizadas
+  const extent = (target: THREE.Vector3, dir: THREE.Vector3, d: number) => {
+    probe.fov = camera.fov
+    probe.aspect = camera.aspect
+    probe.near = 0.1
+    probe.far = 2000
+    probe.updateProjectionMatrix()
+    probe.position.copy(target).addScaledVector(dir, d)
+    probe.lookAt(target)
+    probe.updateMatrixWorld(true)
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(probe)
+      x0 = Math.min(x0, corner.x)
+      x1 = Math.max(x1, corner.x)
+      y0 = Math.min(y0, corner.y)
+      y1 = Math.max(y1, corner.y)
+    }
+    return { w: (x1 - x0) / 2, h: (y1 - y0) / 2, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }
+  }
+  const fitDistance = (target: THREE.Vector3, dir: THREE.Vector3) => {
+    const a = opts.area()
+    const w = canvas.clientWidth || innerWidth
+    const h = canvas.clientHeight || innerHeight
+    const fw = ((a.x1 - a.x0) / w) * 0.96 // meia-largura e meia-altura livres, em coordenadas normalizadas
+    const fh = ((a.y1 - a.y0) / h) * 0.96
+    let lo = radius * 1.05
+    let hi = radius * 40
+    for (let i = 0; i < 28; i++) {
+      const d = (lo + hi) / 2
+      const e = extent(target, dir, d)
+      if (e.w <= fw && e.h <= fh) hi = d
+      else lo = d
+    }
+    const e = extent(target, dir, hi)
+    ndc.x = e.cx
+    ndc.y = e.cy
+    return hi
+  }
+  const applyOffset = () => {
+    const a = opts.area()
+    const w = canvas.clientWidth || innerWidth
+    const h = canvas.clientHeight || innerHeight
+    camera.setViewOffset(w, h, Math.round(w / 2 - (a.x0 + a.x1) / 2 + (ndc.x * w) / 2), Math.round(h / 2 - (a.y0 + a.y1) / 2 - (ndc.y * h) / 2), w, h)
+    camera.updateProjectionMatrix()
+    dirty = true
   }
   // 3/4 a partir do sudoeste (a fachada do poente à frente), como o poster
   const VIEW = new THREE.Vector3(-0.56, 0.98, 0.94).normalize()
+  // o alvo não sai de cima da maquete
+  const lim = new THREE.Box3()
+  controls.addEventListener('change', () => lim.isEmpty() || controls.target.clamp(lim.min, lim.max))
   const frameCamera = (animate: boolean) => {
     bounds()
-    const d = fitDistance()
     const target = new THREE.Vector3(center.x, box.min.y + size.y * 0.3, center.z)
+    const d = fitDistance(target, VIEW)
+    applyOffset()
     controls.minDistance = d * 0.32
-    controls.maxDistance = d * 1.5
+    controls.maxDistance = d * 1.6
     const to = target.clone().addScaledVector(VIEW, d)
     if (!animate) {
       controls.target.copy(target)
@@ -139,9 +193,7 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
       gsap.to(controls.target, { x: target.x, y: target.y, z: target.z, duration: 0.9, ease: 'power2.inOut' })
       gsap.to(camera.position, { x: to.x, y: to.y, z: to.z, duration: 0.9, ease: 'power2.inOut', onUpdate: () => void (dirty = true) })
     }
-    // o alvo não sai de cima da maquete
-    const lim = box.clone()
-    controls.addEventListener('change', () => controls.target.clamp(lim.min, lim.max))
+    lim.copy(box)
     dirty = true
   }
   const fitShadow = () => {
@@ -228,18 +280,17 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
     const h = canvas.clientHeight || innerHeight
     renderer.setSize(w, h, false)
     camera.aspect = w / h
-    // a maquete fica acima da barra de controles: o quadro é deslocado para cima
-    camera.setViewOffset(w, h, 0, Math.round(h * opts.lift), w, h)
-    camera.updateProjectionMatrix()
-    dirty = true
+    // sem interação ainda, o enquadramento é refeito para a tela nova; depois dela, só o quadro acompanha
+    if (framed && !moved) frameCamera(false)
+    else applyOffset()
   }
 
   setLevelY(false)
   resize()
   frameCamera(false)
+  framed = true
   fitShadow()
   applyLight()
-  let moved = false
   controls.addEventListener('start', () => {
     if (!moved) opts.onFirstMove()
     moved = true
