@@ -7,7 +7,8 @@
 #   public/frames-mp/NNNN.webp  celular em pé: a janela 720 × 1080 da fonte (1440 × 2160 na versão
 #                               ampliada), centrada no assunto, em 1080 × 1620 (só os quadros ímpares,
 #                               que o celular baixa)
-#   public/stills/*.webp        imagens de repouso em 2720 px (e o recorte em pé de cada uma)
+#   public/stills/*.webp        imagens de repouso em 2720 px, a versão ampliada em 4080 (-l: telas
+#                               grandes e a panorâmica da sala em pé) e o recorte em pé (-p, 1530 × 2295)
 #   src/generated.json          mapa da sequência, caminho do recorte em pé e repousos
 #
 # 1) Cortes: os trechos em que um vídeo dissolve uma imagem na outra (fantasma) não entram.
@@ -25,12 +26,15 @@
 #    misturado ao do quadro anterior, compensado pelo movimento, para a textura não cintilar. O tom
 #    (passa-baixa) continua o do quadro composto, então as emendas e a gradação acertadas acima não
 #    mudam. O upscale fica em cache por conteúdo (scripts/.cache/up): só os quadros que mudaram rodam de novo.
+#    As imagens de repouso passam pelo mesmo upscale (de 2720 para 4080, cache em scripts/.cache/up_kf).
 # Uso: npm run assets   (este script + build_previews.py)
+#      python -X utf8 scripts/build_frames.py --stills   (só as imagens de repouso; os quadros ficam)
 import hashlib
 import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 
 import cv2
@@ -111,12 +115,14 @@ UP_DIR = os.path.expanduser(os.environ.get("REALESRGAN_DIR", "~/tools/realesrgan
 UP_EXE = os.path.join(UP_DIR, "realesrgan-ncnn-vulkan.exe" if os.name == "nt" else "realesrgan-ncnn-vulkan")
 UP_MODEL = "realesr-general-dn50-x4"  # saída 4×, reduzida para 2× (filtro de área)
 UP_BATCH = 40  # quadros por chamada (a saída 4× em PNG ocupa ~50 MB por quadro no disco)
-COMPOSED, UP_CACHE = "scripts/.cache/composed", "scripts/.cache/up"
+COMPOSED, UP_CACHE, UP_KF = "scripts/.cache/composed", "scripts/.cache/up", "scripts/.cache/up_kf"
 W2, H2 = 2 * W, 2 * H
 STAB_A = 0.35  # peso do quadro anterior no detalhe fino
 STAB_SIGMA = 2.0  # px na grade 2×: separação entre detalhe fino e o resto
 TONE_SIGMA = 4.0  # px na grade 2×: abaixo disso o tom vem do quadro composto
 PORTRAIT_OUT = (1080, 1620)
+STILL_L = 1.5  # imagens de repouso ampliadas: 2720 → 4080 (recorte em pé de 1530 × 2295)
+STILLS_ONLY = "--stills" in sys.argv
 ONES = np.ones((H, W), np.float32)
 CORE = (slice(60, -60), slice(60, -60))  # miolo do quadro, para medir energia longe das bordas
 
@@ -312,6 +318,34 @@ def upscale_all(count):
     return paths
 
 
+def upscale_still(img, name):
+    """Upscale de uma imagem de repouso (2720) para STILL_L× com o mesmo modelo, com cache por conteúdo.
+    O tom (passa-baixa) continua o da imagem de 2720; do upscale vem só o detalhe."""
+    os.makedirs(UP_KF, exist_ok=True)
+    h, w = img.shape[:2]
+    size = (round(w * STILL_L), round(h * STILL_L))
+    key = hashlib.sha1(UP_MODEL.encode() + img.tobytes()).hexdigest()[:20]
+    path = os.path.join(UP_KF, f"{name}-{key}.png")
+    if not os.path.exists(path):
+        if not os.path.exists(UP_EXE):
+            raise SystemExit(f"Real-ESRGAN não encontrado em {UP_DIR} (veja scripts/upscaler_model.py)")
+        src, dst = os.path.join(UP_KF, "in.png"), os.path.join(UP_KF, "out.png")
+        cv2.imwrite(src, img, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        subprocess.run([UP_EXE, "-i", src, "-o", dst, "-n", UP_MODEL, "-s", "4", "-f", "png"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        big = cv2.resize(cv2.imread(dst), size, interpolation=cv2.INTER_AREA)
+        cv2.imwrite(path, big, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        for f in (src, dst):
+            os.remove(f)
+        for f in os.listdir(UP_KF):  # só a versão atual de cada imagem
+            if f.startswith(name + "-") and f != os.path.basename(path):
+                os.remove(os.path.join(UP_KF, f))
+    up = cv2.imread(path).astype(np.float32)
+    base = cv2.resize(img, size, interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    s = TONE_SIGMA * STILL_L / 2
+    return lowpass(base, s) + up - lowpass(up, s)
+
+
 class Stabilizer:
     """Estabilização temporal do detalhe fino na grade 2×: hf = (1 − a)·hf_atual + a·warp(hf_anterior),
     com o movimento medido (fluxo óptico DIS) nos quadros compostos em 1920. Onde o fluxo não é
@@ -446,13 +480,13 @@ def main():
     crop_x = np.round(xs * W - PORTRAIT_W / 2).astype(int)  # px da fonte 1920
 
     # 3) Quadros compostos, em 1920 (scripts/.cache/composed)
-    for d in (OUT, OUT_L, OUT_M, OUT_MP, OUT_S, COMPOSED):
+    for d in (OUT_S,) if STILLS_ONLY else (OUT, OUT_L, OUT_M, OUT_MP, OUT_S, COMPOSED):
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
     os.makedirs(os.path.dirname(STATS), exist_ok=True)
     stats = []
     sizes = {OUT: 0, OUT_L: 0, OUT_M: 0, OUT_MP: 0}
-    for v in VIDEOS:
+    for v in () if STILLS_ONLY else VIDEOS:
         ns = {n for (_, vv, n) in seq if vv == v}
         cap = cv2.VideoCapture(VIDEOS[v])
         n = 0
@@ -504,10 +538,10 @@ def main():
             n += 1
 
     # 4) Upscale 2×, estabilização temporal e saídas
-    ups = upscale_all(count)
+    ups = {} if STILLS_ONLY else upscale_all(count)
     stab = Stabilizer()
     cuts = {s["from"] for s in segs if s["cut"]}
-    for g in range(1, count + 1):
+    for g in range(1, 0 if STILLS_ONLY else count + 1):
         if g in cuts:  # nada atravessa um corte, nem a estabilização
             stab.reset()
         comp = cv2.imread(os.path.join(COMPOSED, f"{g:04d}.png"))
@@ -570,16 +604,29 @@ def main():
         g = G.get((av, an))
         file = f"{kf['name']}.webp"
         webp(os.path.join(OUT_S, file), img, 86)
-        # recorte em pé: a mesma janela do quadro-âncora, na escala do keyframe
-        pw = round(PORTRAIT_W * k)
-        px = round(crop_x[g - 1] * k)
+        # versão ampliada (mesmo upscale dos quadros): telas grandes e o celular em pé
+        big = upscale_still(img, kf["name"])
+        Hl, Wl = big.shape[:2]
+        if studio:  # fora da maquete, o gesso exato
+            ml = cv2.resize(mask_at(an), (Wl, Hl), interpolation=cv2.INTER_LINEAR)[..., None]
+            big = ml * big + (1 - ml) * GESSO[::-1]
+        big = np.clip(big + 0.5, 0, 255).astype(np.uint8)
+        lfile = f"{kf['name']}-l.webp"
+        webp(os.path.join(OUT_S, lfile), big, 84)
+        # recorte em pé: a mesma janela do quadro-âncora, na escala da versão ampliada
+        kl = Wl / W
+        pw = round(PORTRAIT_W * kl)
+        px = round(crop_x[g - 1] * kl)
         pfile = f"{kf['name']}-p.webp"
-        webp(os.path.join(OUT_S, pfile), img[:, px:px + pw], 84)
+        webp(os.path.join(OUT_S, pfile), big[:, px:px + pw], 84)
         stills.append({"name": kf["name"], "frame": g, "file": f"/stills/{file}", "w": Wf, "h": Hf,
-                       "portrait": {"file": f"/stills/{pfile}", "x": px / k * 1280 / W, "w": PORTRAIT_W * 1280 / W}})
-        print(f"{kf['name']}: repouso no quadro {g}, {os.path.getsize(os.path.join(OUT_S, file)) / 1024:.0f} KB")
+                       "l": {"file": f"/stills/{lfile}", "w": Wl, "h": Hl},
+                       "portrait": {"file": f"/stills/{pfile}", "x": px / kl * 1280 / W, "w": PORTRAIT_W * 1280 / W}})
+        kb = lambda f: os.path.getsize(os.path.join(OUT_S, f)) / 1024
+        print(f"{kf['name']}: repouso no quadro {g}, {kb(file):.0f} KB · {Wl}×{Hl} {kb(lfile):.0f} KB · em pé {pw}×{Hl} {kb(pfile):.0f} KB")
 
-    json.dump(stats, open(STATS, "w"))
+    if not STILLS_ONLY:
+        json.dump(stats, open(STATS, "w"))
     gen = json.load(open(GEN)) if os.path.exists(GEN) else {}
     gen["frames"] = {"count": count, "segments": segs}
     gen["portrait"] = {"dir": "/frames-mp", "w": PORTRAIT_W * 1280 / W,

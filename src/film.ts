@@ -216,7 +216,8 @@ export class Film {
       if ('atlas' in t) img.src = P.file
       else if ('still' in t) {
         const s = STILLS[t.still]
-        img.src = this.portrait && !this.stills[t.still].full ? s.portrait.file : s.file
+        // em pé: o recorte (1530 × 2295) ou, na panorâmica da sala, a versão ampliada inteira (4080)
+        img.src = !this.portrait ? s.file : this.stills[t.still].full ? s.l.file : s.portrait.file
       } else {
         crop = t.tier === Tier.Full && this.portrait
         img.src = crop ? `${PT.dir}/${pad(t.i)}.webp` : src(t.i, t.tier === Tier.Full ? fullDir : 'frames-m')
