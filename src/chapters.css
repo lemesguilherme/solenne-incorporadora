@@ -106,10 +106,25 @@
 .floors__below {
   top: auto;
   bottom: 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 8px 10px;
 }
-.floors__below::after {
-  content: ' ↓';
-  color: var(--cumaru);
+.floors__below .corte {
+  width: 16px;
+  height: 52px;
+}
+.floors__below .corte line {
+  stroke: rgba(28, 25, 21, 0.42);
+}
+.floors__below .corte line.on {
+  stroke: var(--cumaru);
+  stroke-width: 3;
+}
+.floors__below b {
+  color: var(--nanquim);
+  font-weight: 600;
 }
 .s-pav__inner {
   position: absolute;

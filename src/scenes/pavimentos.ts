@@ -138,8 +138,14 @@ export function pavimentos(ctx: Ctx) {
   const card = root.querySelector<HTMLElement>('.s-pav__card')!
 
   // corte esquemático da torre: um traço por andar (1º embaixo, 20º em cima)
-  corte.innerHTML = Array.from({ length: 20 }, (_, i) => `<line data-n="${i + 1}" x1="2" x2="14" y1="${97 - i * 4.9}" y2="${97 - i * 4.9}"/>`).join('')
-  const corteLines = [...corte.querySelectorAll<SVGLineElement>('line')]
+  const strokes = Array.from({ length: 20 }, (_, i) => `<line data-n="${i + 1}" x1="2" x2="14" y1="${97 - i * 4.9}" y2="${97 - i * 4.9}"/>`).join('')
+  corte.innerHTML = strokes
+  // o mesmo corte, ao pé da torre, quando o andar da tipologia não aparece na imagem (o garden): em vez
+  // de uma faixa acesa, o traço do andar
+  const belowCorte = below.querySelector<SVGSVGElement>('.corte')!
+  belowCorte.innerHTML = strokes
+  const corteLines = [...corte.querySelectorAll<SVGLineElement>('line'), ...belowCorte.querySelectorAll<SVGLineElement>('line')]
+  let offImage = false
 
   let state: Typo | '' = ''
   const setState = (k: Typo) => {
@@ -156,6 +162,9 @@ export function pavimentos(ctx: Ctx) {
     planG.innerHTML = PLANS[k]
     corteLines.forEach((l) => l.classList.toggle('on', d.floors.includes(Number(l.dataset.n))))
     tag.querySelector('[data-floors-n]')!.textContent = d.tag[0]
+    below.querySelector('[data-below-n]')!.textContent = d.tag[0]
+    below.querySelector('[data-below-l]')!.textContent = d.tag[1]
+    offImage = d.floors.every((n) => floorTop(n) > 700) // nenhum andar da tipologia cabe na imagem
     tag.querySelector('[data-floors-l]')!.textContent = d.tag[1]
     root.dataset.typo = k
     // troca suave do conteúdo da ficha (não do cartão inteiro)
@@ -222,7 +231,7 @@ export function pavimentos(ctx: Ctx) {
       tag.style.visibility = 'visible'
       tag.style.opacity = String(a)
     } else tag.style.visibility = 'hidden'
-    if (k === 'garden') {
+    if (offImage && v < APPROACH.from) {
       const [x0] = project(film, fr, TOWER.x0, 700)
       const [x1] = project(film, fr, TOWER.x1, 700)
       below.style.transform = `translate3d(${Math.round((x0 + x1) / 2 - below.offsetWidth / 2)}px, 0, 0)`
