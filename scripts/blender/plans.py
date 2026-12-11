@@ -91,7 +91,7 @@ def wing(W, D, t, xs, ys, garden=0.0):
 GARDEN = wing(25, 16.4, 3.5, (13, 16.8, 18.8, 22.4), (9, 13, 6.5, 8.2, 12.3, 13), garden=11)
 TIPO = wing(22, 13, 3, (11, 14.2, 16, 19.2), (7.5, 10.5, 5.5, 7, 10, 10.8))
 
-COB_0 = {  # 23º: social com pé-direito duplo e quatro suítes
+COB_0 = {  # 19º: social com pé-direito duplo e quatro suítes
     "rooms": [
         room("terraco", 0, 0, 4, 14),
         room("sala", 4, 0, 14, 9, label="Sala, pé-direito de 7,40 m"),
@@ -122,7 +122,7 @@ COB_0 = {  # 23º: social com pé-direito duplo e quatro suítes
     ],
     "stair": [12.6, 1.2, 13.6, 7.2],  # escada da sala, encostada na parede leste
 }
-COB_1 = {  # 24º: suíte master, mezanino sobre a sala, solário e piscina
+COB_1 = {  # 20º: suíte master, mezanino sobre a sala, solário e piscina
     "rooms": [
         room("suite", 14, 0, 22, 7.25),
         room("banho", 22, 0, 28, 7.25),
@@ -145,7 +145,7 @@ COB_1 = {  # 24º: suíte master, mezanino sobre a sala, solário e piscina
 PLANS = {
     "garden": {"name": "Garden", "levels": [{"label": "1º pavimento", "z": 0.0, **GARDEN}]},
     "tipo": {"name": "Tipo", "levels": [{"label": "Pavimento tipo", "z": 0.0, **TIPO}]},
-    "cobertura": {"name": "Cobertura duplex", "levels": [{"label": "23º · inferior", "z": 0.0, **COB_0}, {"label": "24º · superior", "z": 3.7, **COB_1}]},
+    "cobertura": {"name": "Cobertura duplex", "levels": [{"label": "19º · inferior", "z": 0.0, **COB_0}, {"label": "20º · superior", "z": 3.7, **COB_1}]},
 }
 EXPECT = {"garden": 410.0, "tipo": 286.0, "cobertura": 640.0}
 

@@ -14,7 +14,7 @@ export const REC_POINTS: [number, number][] = [
   [10.0, 236], // repouso na torre (keyframe 02)
   [11.6, 258], // seletor entra (garden)
   [12.6, 262],
-  [13.8, 292], // tipo: o 12º acende
+  [13.8, 292], // tipo: o 11º acende
   [15.0, 294],
   [16.2, 326], // cobertura
   [17.2, 330],

@@ -12,7 +12,7 @@ const O = at('obra')
 // baixo dela. Os quadros com fantasma (c1 57–92) nunca entram: o corte fica escondido pela linha.
 const T1 = { from: M.to, to: M.to + 60 }
 const T1_FRAMES = 8 // quadros da torre que andam por baixo durante a cortina
-const PAV = 24
+const PAV = 20
 // Casamento maquete → torre (px do quadro 1920, medidos nos quadros 57 e 58): o mesmo ponto da torre
 // (centro do topo) nos dois, e a escala entre eles. No fim do hero a câmera leva a maquete exatamente
 // para onde a torre real vai estar, e a cortina revela uma por baixo da outra sem desalinhar.

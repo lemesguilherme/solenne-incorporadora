@@ -25,8 +25,8 @@ for (const p of [
   await page.waitForTimeout(900)
   await page.locator('#tab-cobertura').click()
   const sel = await page.locator('[data-f="floor"]').textContent()
-  console.log(`${p.key}: aba Cobertura → "${sel}" ${sel.startsWith('23') ? '✔' : '✖'}`)
-  if (!sel.startsWith('23')) fails++
+  console.log(`${p.key}: aba Cobertura → "${sel}" ${sel.startsWith('19') ? '✔' : '✖'}`)
+  if (!sel.startsWith('19')) fails++
   // uma captura por seção (a captura de página inteira não pinta as imagens fora da tela)
   const files = []
   const n = await page.locator('.layer, .visita').count()

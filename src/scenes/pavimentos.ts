@@ -23,12 +23,12 @@ const T2 = { from: APPROACH.to, to: P.to }
 const T2_FRAMES = 6
 
 // Torre no keyframe 02, em unidades lógicas (1280 × 720), medida no still de 2720 px:
-// as bordas das lajes vão de x 577 a 908; a laje de baixo da cobertura (23º) está em y 173 e os andares
-// tipo descem a cada 36,5 (o 8º é o último inteiro no quadro; do 7º para baixo fica fora). O andar
-// aceso do tipo é o 15º: no celular em pé ele fica acima da gaveta.
+// as bordas das lajes vão de x 577 a 908; a laje de baixo da cobertura (19º) está em y 173 e os andares
+// tipo descem a cada 36,5 (o 4º é o último inteiro no quadro; do 3º para baixo fica fora). O andar
+// aceso do tipo é o 11º: no celular em pé ele fica acima da gaveta.
 const TOWER = { x0: 577, x1: 908 }
 const COVER = { y0: 46, y1: 174 }
-const floorTop = (n: number) => 173 + (22 - n) * 36.5
+const floorTop = (n: number) => 173 + (18 - n) * 36.5
 
 type Typo = 'garden' | 'tipo' | 'cobertura'
 const STATES: { key: Typo; from: number; to: number; at: number }[] = [
@@ -50,24 +50,24 @@ const DATA: Record<Typo, { name: string; floor: string; area: string; suites: st
   },
   tipo: {
     name: 'Tipo',
-    floor: '2º ao 22º pavimento',
+    floor: '2º ao 18º pavimento',
     area: '286 m²',
     suites: '4',
     units: '2 por andar',
     view: 'Poente livre a partir do 8º',
-    floors: Array.from({ length: 21 }, (_, i) => i + 2),
-    tag: ['15º', 'um dos 21 andares tipo'],
+    floors: Array.from({ length: 17 }, (_, i) => i + 2),
+    tag: ['11º', 'um dos 17 andares tipo'],
     plancap: 'Planta esquemática do tipo, sem escala.',
   },
   cobertura: {
     name: 'Cobertura',
-    floor: '23º e 24º pavimentos, duplex',
+    floor: '19º e 20º pavimentos, duplex',
     area: '640 m²',
     suites: '5',
     units: '1 unidade',
     view: 'A cidade inteira, no poente',
-    floors: [23, 24],
-    tag: ['23º e 24º', 'cobertura duplex'],
+    floors: [19, 20],
+    tag: ['19º e 20º', 'cobertura duplex'],
     plancap: 'Planta esquemática do pavimento inferior da cobertura, sem escala.',
   },
 }
@@ -137,8 +137,8 @@ export function pavimentos(ctx: Ctx) {
   const corte = root.querySelector<SVGSVGElement>('.corte')!
   const card = root.querySelector<HTMLElement>('.s-pav__card')!
 
-  // corte esquemático da torre: um traço por andar (1º embaixo, 24º em cima)
-  corte.innerHTML = Array.from({ length: 24 }, (_, i) => `<line data-n="${i + 1}" x1="2" x2="14" y1="${97 - i * 4}" y2="${97 - i * 4}"/>`).join('')
+  // corte esquemático da torre: um traço por andar (1º embaixo, 20º em cima)
+  corte.innerHTML = Array.from({ length: 20 }, (_, i) => `<line data-n="${i + 1}" x1="2" x2="14" y1="${97 - i * 4.9}" y2="${97 - i * 4.9}"/>`).join('')
   const corteLines = [...corte.querySelectorAll<SVGLineElement>('line')]
 
   let state: Typo | '' = ''
@@ -204,8 +204,8 @@ export function pavimentos(ctx: Ctx) {
     let s: Pt[] | null = null
     if (k === 'cobertura') b = quad(film, fr, COVER.y0, COVER.y1)
     else if (k === 'tipo') {
-      b = quad(film, fr, floorTop(15), floorTop(14))
-      s = quad(film, fr, floorTop(22), 760)
+      b = quad(film, fr, floorTop(11), floorTop(10))
+      s = quad(film, fr, floorTop(18), 760)
     }
     band.setAttribute('points', b ? pts(b) : '0,0')
     span.setAttribute('points', s ? pts(s) : '0,0')
@@ -240,8 +240,8 @@ export function pavimentos(ctx: Ctx) {
     const P2 = (x: number, y: number): Pt => [ox + x * s, oy + y * s]
     const rect = (y0: number, y1: number) => [P2(TOWER.x0, y0), P2(TOWER.x1, y0), P2(TOWER.x1, y1), P2(TOWER.x0, y1)]
     const k = state || 'tipo'
-    band.setAttribute('points', k === 'cobertura' ? pts(rect(COVER.y0, COVER.y1)) : k === 'tipo' ? pts(rect(floorTop(15), floorTop(14))) : '0,0')
-    span.setAttribute('points', k === 'tipo' ? pts(rect(floorTop(22), 760)) : '0,0')
+    band.setAttribute('points', k === 'cobertura' ? pts(rect(COVER.y0, COVER.y1)) : k === 'tipo' ? pts(rect(floorTop(11), floorTop(10))) : '0,0')
+    span.setAttribute('points', k === 'tipo' ? pts(rect(floorTop(18), 760)) : '0,0')
     tag.style.visibility = below.style.visibility = 'hidden'
   }
 
