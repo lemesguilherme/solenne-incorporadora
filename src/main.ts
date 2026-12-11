@@ -229,6 +229,7 @@ async function boot() {
   await new Promise<void>((r) => gsap.to(shown, { v: 1, duration: 0.25, ease: 'power2.out', onComplete: r }))
   gsap.ticker.remove(tick)
   film.blankFrames = 0
+  film.release() // só agora a janela de quadros à frente do scroll começa a usar a rede
   root.dataset.revealed = '1'
   gsap
     .timeline()

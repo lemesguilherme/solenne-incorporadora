@@ -41,6 +41,15 @@ const pad = (i: number) => String(i).padStart(4, '0')
 // em que o quadro ocupa mais de ~2100 px físicos: DPR 2 ou monitores grandes)
 const src = (i: number, dir: string) => `/${dir}/${pad(i)}.webp`
 const LARGE_PX = 2100
+// Janela de carga (em quadros do filme): WIN_BASE à frente parado ou devagar, mais WIN_LOOK_S segundos
+// de filme na velocidade atual, até WIN_MAX; WIN_BEHIND para trás (quem volta um pouco); WIN_NEAR em
+// volta da posição sempre vem inteiro, mesmo com o passo do scroll rápido
+const WIN_BASE = 24
+const WIN_LOOK_S = 1.2
+const WIN_MAX = 120
+const WIN_BEHIND = 6
+const WIN_NEAR = 6
+const PARALLEL = 10
 // Celular em pé: a janela de 720 × 1080 px da fonte (em 1080 × 1620, vinda da versão ampliada 2×), com
 // o centro seguindo o assunto quadro a quadro (scripts/build_frames.py). Desenhada na mesma sub-área do
 // quadro lógico de onde saiu.
@@ -104,6 +113,10 @@ export class Film {
   private velF = 1
   private last = ''
   private band?: HTMLCanvasElement
+  private released = false
+  private moved = false // já saiu do primeiro quadro (a janela só anda depois da primeira rolagem)
+  private pumpF = 1
+  private pump = () => {}
 
   constructor(canvas: HTMLCanvasElement, opts: { mobile: boolean }) {
     this.canvas = canvas
@@ -129,13 +142,21 @@ export class Film {
     return (i - 1) % this.step === 0
   }
 
+  /** Libera a janela de quadros (main.ts chama quando o preloader termina). */
+  release() {
+    this.released = true
+    this.pump()
+  }
+
   /**
    * Carga em duas fases.
    * 1) "pronto": os `firstFull` primeiros quadros (o hero), a imagem de repouso do hero e o atlas de
    *    prévias (uma imagem só, com quadros espaçados do filme inteiro). O canvas já tem o que desenhar
    *    em qualquer posição do scroll.
-   * 2) em segundo plano: os quadros completos restantes, o mais próximo da posição atual primeiro
-   *    (com preferência para a frente), e as imagens de repouso quando o filme chega perto delas.
+   * 2) depois do preloader, uma janela à frente do scroll: só os quadros que a pessoa está para ver, no
+   *    sentido em que ela rola, mais longe quanto mais rápido. Com scroll rápido vêm só 1 a cada 2 ou 4
+   *    quadros (o movimento já pula os outros); a prévia cobre o que ainda não chegou. Nunca o filme
+   *    inteiro: cada visita baixa só o trecho que percorreu. No modo gravação (hq) vem tudo.
    */
   load(onProgress: (p: number) => void, opts: { firstFull: number }): { ready: Promise<void>; all: Promise<void> } {
     const mobile = this.step === 2
@@ -160,24 +181,35 @@ export class Film {
     const all = new Promise<void>((r) => (resolveAll = r))
 
     const LEAD_S = 0.35
+    const windowed = !this.hq
     const pickNearest = (): Task | undefined => {
+      if (windowed && !this.released) return undefined // o preloader tem a rede só para ele
       const f = this.frame
-      // imagem de repouso a menos de ~2 s de filme à frente: vem antes dos quadros
+      const dir = this.vel < -1 ? -1 : 1
+      const speed = Math.abs(this.vel)
+      // janela em quadros: nada antes da primeira rolagem (o hero parado é a imagem de repouso e os
+      // quadros do "pronto"); depois, uma base à frente que cresce com a velocidade
+      const ahead = !windowed ? Infinity : !this.moved ? 0 : Math.min(WIN_MAX, WIN_BASE + speed * WIN_LOOK_S)
+      const behind = windowed ? WIN_BEHIND : Infinity
+      // imagem de repouso a menos de ~2 s de filme (ou dentro da janela): vem antes dos quadros
       for (const k of pendingStills) {
-        if (Math.abs(this.stills[k].frame - f) < 48) {
+        const d = (this.stills[k].frame - f) * dir
+        if (Math.abs(d) < 48 && (!windowed || (this.moved && d >= -behind && d <= Math.max(48, ahead)))) {
           pendingStills.delete(k)
           return { still: k }
         }
       }
-      const dir = this.vel < -1 ? -1 : 1
-      const speed = Math.abs(this.vel)
+      // passo com scroll rápido: além dos vizinhos imediatos, só 1 a cada 2 ou 4 quadros
+      const stride = !windowed ? 1 : speed > 90 ? 4 : speed > 45 ? 2 : 1
       const start = f + dir * Math.min(60, speed * LEAD_S)
       let best = -1
       let bestScore = Infinity
       for (const i of pendingFull) {
-        const ahead = (i - start) * dir
         const passed = (i - f) * dir
-        let score = ahead >= 0 ? ahead : passed >= 0 ? 12 + (start - i) * dir : -passed * (speed > 20 ? 6 : 3)
+        if (passed > ahead || passed < -behind) continue
+        if (stride > 1 && Math.abs(i - f) > WIN_NEAR && ((i - 1) / this.step) % stride) continue
+        const lead = (i - start) * dir
+        let score = lead >= 0 ? lead : passed >= 0 ? 12 + (start - i) * dir : -passed * (speed > 20 ? 6 : 3)
         if ((i - 1) % 4) score += 10 // do grosso para o fino: 1 a cada 4 primeiro
         if ((this.tier[i] ?? 0) >= Tier.Mid) score += 40
         if (score < bestScore) (bestScore = score), (best = i)
@@ -186,7 +218,7 @@ export class Film {
         pendingFull.delete(best)
         return { i: best, tier: Tier.Full }
       }
-      const k = pendingStills.values().next().value
+      const k = windowed ? undefined : pendingStills.values().next().value
       if (k !== undefined) {
         pendingStills.delete(k)
         return { still: k }
@@ -204,12 +236,21 @@ export class Film {
       if (Math.abs(i - this.frame) < 16) this.dirty = true
     }
 
-    const next = () => {
-      let task: Task | undefined = readyQueue.shift()
-      const isReadyTask = !!task
-      if (!task) task = pickNearest()
-      if (!task) return
-      const t = task
+    // até PARALLEL pedidos ao mesmo tempo (HTTP/2); quando a janela fica sem tarefas a vaga fica livre,
+    // e o render chama pump() de novo quando o quadro muda
+    let active = 0
+    const pump = () => {
+      while (active < PARALLEL) {
+        const isReadyTask = readyQueue.length > 0
+        const t = readyQueue.shift() ?? pickNearest()
+        if (!t) return
+        active++
+        start(t, isReadyTask)
+      }
+    }
+    this.pump = pump
+
+    const start = (t: Task, isReadyTask: boolean) => {
       const img = new Image()
       img.decoding = 'async'
       let crop = false
@@ -243,11 +284,12 @@ export class Film {
           if (readyDone === need) resolveReady()
         }
         if (!('atlas' in t) && !('tier' in t && t.tier !== Tier.Full) && --left === 0) resolveAll()
-        next()
+        active--
+        pump()
       }
       img.decode().then(finish, finish)
     }
-    for (let k = 0; k < 10; k++) next() // 10 em paralelo (HTTP/2)
+    pump()
     return { ready, all }
   }
 
@@ -340,6 +382,12 @@ export class Film {
     else this.vel = 0
     this.velT = now
     this.velF = this.frame
+    if (this.frame !== this.pumpF) {
+      // o quadro mudou: a janela de carga andou
+      this.pumpF = this.frame
+      if (Math.abs(this.frame - 1) > 0.01) this.moved = true
+      this.pump()
+    }
     const c = this.cam
     const wp = this.wipe
     const wc = wp.cam
