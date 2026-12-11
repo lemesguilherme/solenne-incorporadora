@@ -6,7 +6,9 @@
 //   2) captura a tela com esses textos transparentes (o fundo real: filme + véus + painéis);
 //   3) compõe a cor do texto sobre cada pixel de fundo e pega o percentil 5 de cada texto.
 // Limite: 4,5:1; 3:1 para texto grande (≥ 24 px, ou ≥ 18,7 px em negrito).
-// Uso: node scripts/check_contrast.mjs [--only=desktop|mobile] [--step=10]
+// Depois do filme, os estados da Etapa 2: fachada (três andares), pontos de vista, vista do andar,
+// planta (de dia e na hora azul) e cada ambiente.
+// Uso: node scripts/check_contrast.mjs [--only=desktop|mobile] [--step=10] [--gl]
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
@@ -20,22 +22,26 @@ const PROFILES = [
 
 const server = await createServer({ server: { port: 5196, strictPort: true }, logLevel: 'warn' })
 await server.listen()
-const browser = await chromium.launch()
+// --gl: mede também a planta em 3D (precisa de placa de vídeo); sem ele, a planta entra pelo poster
+const GL = process.argv.includes('--gl')
+const browser = await chromium.launch(GL ? { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } : {})
 let fails = 0
 for (const p of PROFILES) {
   const page = await browser.newPage({ viewport: p.viewport, deviceScaleFactor: p.dpr, isMobile: p.mobile, hasTouch: p.mobile })
   page.on('pageerror', (e) => console.error('pageerror', e.message))
-  await page.goto('http://localhost:5196/?rec=1&drive=1')
+  await page.goto(`http://localhost:5196/?rec=1&drive=1&perf=1&gl=${GL ? 1 : 0}`)
   await page.waitForFunction(() => window.__rec && window.__film)
   await page.evaluate(() => window.__rec.ready)
   const hide = await page.addStyleTag({ content: '/* */' })
   const total = await page.evaluate(() => window.__tl.duration())
   const worst = new Map() // grupo → { ratio, vh, text, need }
-  for (let vh = 0; vh <= total; vh += STEP) {
-    await page.evaluate((v) => window.__rec.seekVh(v), vh)
-    await page.waitForTimeout(60)
+  // mede todos os textos visíveis do estado atual; `vh` é o rótulo do estado (posição do filme ou nome)
+  const probe = async (vh) => {
     const info = await page.evaluate(() => {
+      // Etapa 2: com um diálogo aberto, só a camada de cima é lida
+      const top = [...document.querySelectorAll('.ex, .pl, .rm, .pano')].pop()
       const groupOf = (el) =>
+        top ? `etapa 2: ${top.classList.contains('ex') ? 'fachada' : top.classList.contains('pl') ? 'planta' : top.classList.contains('rm') ? 'ambientes' : 'vista do andar'}` :
         el.closest('.hud') ? 'menu (cabeçalho)' : el.closest('.elevator') ? 'painel de elevador' : el.closest('.sheet, .amen, .spot__card') ? 'fichas e gavetas' : 'textos sobre o filme'
       const out = []
       let k = 0
@@ -44,6 +50,7 @@ for (const p of PROFILES) {
         if (!n.textContent.trim()) continue
         const el = n.parentElement
         if (!el || el.closest('.preloader, .visita, .foot, script, style, svg, .visually-hidden')) continue
+        if (top && !top.contains(el)) continue
         const cs = getComputedStyle(el)
         if (cs.visibility !== 'visible' || cs.display === 'none') continue
         // texto só para leitores de tela (recortado a zero na tela)
@@ -82,7 +89,7 @@ for (const p of PROFILES) {
       }
       return out
     })
-    if (!info.length) continue
+    if (!info.length) return
     await hide.evaluate((el) => (el.textContent = '[data-ck] { color: transparent !important; -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; } [data-ck] * { color: transparent !important; }'))
     const png = (await page.screenshot()).toString('base64')
     await hide.evaluate((el) => (el.textContent = '/* */'))
@@ -131,9 +138,63 @@ for (const p of PROFILES) {
       if (!w || margin < w.margin) worst.set(t.group, { margin, ratio: t.ratio, need: t.need, vh, text: t.text })
       if (t.ratio < t.need) {
         fails++
-        if (fails <= 40) console.log(`  ✖ ${p.key} @${vh}vh  ${t.ratio.toFixed(2)}:1 (mín ${t.need})  [${t.group}] "${t.text}"`)
+        if (fails <= 40) console.log(`  ✖ ${p.key} @${vh}${typeof vh === 'number' ? 'vh' : ''}  ${t.ratio.toFixed(2)}:1 (mín ${t.need})  [${t.group}] "${t.text}"`)
       }
     }
+  }
+  for (let vh = 0; vh <= total; vh += STEP) {
+    await page.evaluate((v) => window.__rec.seekVh(v), vh)
+    await page.waitForTimeout(60)
+    await probe(vh)
+  }
+  // ---- Etapa 2: cada estado novo, parado (a planta fica no poster: o fundo é o mesmo do 3D de dia)
+  const click = (sel) => page.locator(sel).first().click()
+  await page.evaluate(() => window.__rec.seekVh(292))
+  await page.waitForTimeout(200)
+  await click('[data-explore]')
+  await page.waitForSelector('.ex')
+  await page.waitForTimeout(1300)
+  for (const n of [15, 23, 4]) {
+    await page.evaluate((k) => window.__ex.select(k), n)
+    await page.waitForTimeout(700)
+    await probe(`fachada ${n}º`)
+  }
+  for (const v of ['noite', 'aerea', 'rua', 'entardecer']) {
+    await click(`.ex__views [data-view="${v}"]`)
+    await page.waitForTimeout(3400)
+    await probe(`ponto de vista ${v}`)
+  }
+  await click('.ex__pano-btn')
+  await page.waitForTimeout(2200)
+  await probe('vista do andar')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(500)
+  for (const n of [15, 24]) {
+    await page.evaluate((k) => window.__ex.select(k), n)
+    await click('.ex__go')
+    await page.waitForSelector(GL ? '.pl[data-ready]' : '.pl')
+    await page.waitForTimeout(2400)
+    await probe(`planta ${n}º`)
+    if (GL) {
+      await page.locator('#pl-hour').fill('19')
+      await page.waitForTimeout(600)
+      await probe(`planta ${n}º, 19h`)
+      await page.locator('#pl-hour').fill('18.5')
+      await page.waitForTimeout(600)
+      await probe(`planta ${n}º, 18h30`)
+    }
+    if (n === 15)
+      for (const a of ['sala', 'cozinha', 'suite', 'banho', 'terraco']) {
+        if (a === 'sala') await click('.pl [data-amb="sala"]')
+        else await click(`.rm [data-amb="${a}"]`)
+        await page.waitForFunction((k) => window.__rooms && window.__rooms.cur === k && !window.__rooms.busy, a, { timeout: 30000 })
+        await page.waitForTimeout(700)
+        await probe(`ambiente ${a}`)
+      }
+    if (n === 15) await page.keyboard.press('Escape')
+    await page.waitForTimeout(600)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(1800)
   }
   console.log(`\n${p.key}: pior caso por grupo (percentil 5 dos pixels de fundo)`)
   for (const [g, w] of worst) console.log(`  ${g.padEnd(22)} ${w.ratio.toFixed(2)}:1 (mín ${w.need}:1) em ${w.vh} vh · "${w.text}"`)
@@ -141,5 +202,5 @@ for (const p of PROFILES) {
 }
 await browser.close()
 await server.close()
-console.log(fails ? `\nFALHOU: ${fails} medições abaixo do mínimo` : '\nOK: todo texto visível passa no AA em todo o scroll')
+console.log(fails ? `\nFALHOU: ${fails} medições abaixo do mínimo` : '\nOK: todo texto visível passa no AA em todo o scroll e nos estados da Etapa 2')
 process.exit(fails ? 1 : 0)

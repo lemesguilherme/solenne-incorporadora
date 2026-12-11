@@ -10,6 +10,7 @@
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { readFileSync, readdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 
 const gen = JSON.parse(readFileSync('src/generated.json', 'utf8'))
 // os trechos com fantasma vêm do próprio pipeline (scripts/build_frames.py, GHOSTS)
@@ -87,6 +88,71 @@ for (const p of PROFILES) {
     if (a > 0 && st > 0 && group[a] !== group[st]) fail(`${p.key} @${v}vh: repouso ${st} sobre ${a}, através de um corte`)
   }
   console.log(`   ${p.key}: ${seen.length} posições, ${used.size} quadros diferentes desenhados`)
+  await page.close()
+}
+
+// 3) Ambientes (Etapa 2): os filmes de passagem. Os arquivos são conferidos quadro a quadro contra a
+//    fonte (scripts/build_ambientes.py --verify: nenhum quadro publicado vem de um trecho de fusão) e,
+//    na tela, a emenda de cada filme tem de acontecer com o montante cobrindo a tela inteira.
+if (!remote) {
+  console.log('3) Ambientes: arquivos dos filmes')
+  try {
+    const out = execFileSync('python', ['-X', 'utf8', 'scripts/build_ambientes.py', '--verify'], { encoding: 'utf8' })
+    console.log('   ' + out.trim().split('\n').pop())
+  } catch (e) {
+    fail(`filmes dos ambientes: ${(e.stdout || e.message).trim().split('\n').slice(-3).join(' | ')}`)
+  }
+}
+{
+  const amb = JSON.parse(readFileSync('src/ambientes.json', 'utf8'))
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  page.on('pageerror', (e) => fail(`pageerror ${e.message}`))
+  await page.goto(`${base}/?rec=1&drive=1&perf=1`)
+  await page.waitForFunction(() => window.__rec && window.__film)
+  await page.evaluate(() => window.__rec.ready)
+  await page.evaluate(() => window.__rec.seekVh(292))
+  await page.locator('[data-explore]').click()
+  await page.waitForSelector('.ex')
+  await page.waitForTimeout(900)
+  await page.locator('.ex__go').click()
+  await page.waitForSelector('.pl')
+  await page.waitForTimeout(1600)
+  console.log('   Ambientes: a emenda atrás do montante')
+  for (const [from, to] of [['sala', 'cozinha'], ['cozinha', 'sala'], ['suite', 'banho'], ['banho', 'suite'], ['sala', 'terraco']]) {
+    const clip = amb.clips[`${from}-${to}`]
+    if (!(await page.locator('.rm').count())) await page.locator(`.pl [data-amb="${from}"]`).click()
+    else await page.evaluate((k) => window.__rooms.go(k), from)
+    await page.waitForFunction((k) => window.__rooms && window.__rooms.cur === k && !window.__rooms.busy, from, { timeout: 40000 })
+    // a cada quadro de tela: o tempo do filme e se o montante cobre a tela
+    const log = await page.evaluate(
+      ({ to }) =>
+        new Promise((done) => {
+          const v = window.__rooms.video
+          const bar = document.querySelector('.rm__bar')
+          const rows = []
+          const tick = () => {
+            const r = bar.getBoundingClientRect()
+            const covers = getComputedStyle(bar).visibility === 'visible' && r.left <= 0 && r.top <= 0 && r.right >= innerWidth && r.bottom >= innerHeight
+            if (!v.hidden && !v.paused) rows.push([v.currentTime, covers])
+            if (window.__rooms.cur === to && !window.__rooms.busy) return done(rows)
+            requestAnimationFrame(tick)
+          }
+          window.__rooms.go(to)
+          tick()
+        }),
+      { to },
+    )
+    if (!log.length) fail(`${from} → ${to}: o filme não tocou`)
+    else if (clip.cut == null) console.log(`   ${from} → ${to}: ${log.length} quadros de tela, filme sem emenda`)
+    else {
+      // quadros de tela vizinhos da emenda (o último antes e o primeiro depois do corte)
+      const i = log.findIndex(([t]) => t >= clip.cut)
+      const near = log.slice(Math.max(0, i - 2), i + 2)
+      const open = near.filter(([, c]) => !c)
+      if (i < 0 || open.length) fail(`${from} → ${to}: emenda em ${clip.cut}s visível (${JSON.stringify(near)})`)
+      else console.log(`   ${from} → ${to}: emenda em ${clip.cut.toFixed(2)} s coberta pelo montante (${log.filter(([, c]) => c).length} quadros de tela cobertos)`)
+    }
+  }
   await page.close()
 }
 await browser.close()

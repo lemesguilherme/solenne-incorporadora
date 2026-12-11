@@ -3,6 +3,8 @@
 //   b) rola até a metade da pista em ~30 s, num ritmo de leitura
 //   c) rola até o fim em ~60 s
 //   d) rola o filme inteiro em ~12 s (rápido: mede os buracos, quadros sem imagem, e a prévia)
+//   e) rola até Pavimentos, abre "Escolha seu andar", a planta em 3D e três ambientes com os filmes
+//      (--only=e; não entra na lista padrão)
 // Conta os bytes que chegaram, inclusive de pedidos ainda em andamento quando a visita termina.
 // Uso: npm run build && node scripts/traffic.mjs [--mobile] [--only=a,b,c,d] [--port=4324]
 import { preview } from 'vite'
@@ -14,13 +16,20 @@ const port = Number((process.argv.find((a) => a.startsWith('--port=')) ?? '--por
 // desktop numa fibra comum; celular num 4G bom (o pior caso para a cota é a rede rápida)
 const NET = mobile ? { mbps: 30, latency: 40 } : { mbps: 100, latency: 20 }
 const server = await preview({ preview: { port, strictPort: true }, logLevel: 'warn' })
-const browser = await chromium.launch()
+const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] }) // o cenário e usa a planta em 3D
 const BUDGET_GB = 100
 
 const kind = (u) => {
   const m = u.match(/\/(frames(?:-[a-z]+)?|stills)\//)
   if (m) return m[1]
   if (u.includes('/fonts/')) return 'fontes'
+  // Etapa 2 (tudo sob demanda)
+  if (u.includes('/ambientes/v/')) return 'e2 filmes'
+  if (u.includes('/ambientes/')) return 'e2 fotos'
+  if (u.includes('/plantas/')) return 'e2 planta'
+  if (u.includes('/vistas/')) return 'e2 vistas'
+  if (/\/assets\/scene-/.test(u)) return 'e2 3d'
+  if (/\/assets\/explore-/.test(u)) return 'e2 código'
   return 'app'
 }
 
@@ -33,7 +42,9 @@ async function visit(scenario) {
   const page = await ctx.newPage()
   const cdp = await ctx.newCDPSession(page)
   await cdp.send('Network.enable')
-  await cdp.send('Network.emulateNetworkConditions', {
+  // o cenário e roda sem limite de rede: com a rede emulada, o navegador de teste cai ao tocar vídeo.
+  // O total não muda para menos: sem limite, cada filme baixa inteiro.
+  if (scenario !== 'e') await cdp.send('Network.emulateNetworkConditions', {
     offline: false,
     latency: NET.latency,
     downloadThroughput: (NET.mbps * 1e6) / 8,
@@ -50,7 +61,7 @@ async function visit(scenario) {
     if (r) r.fin = e.encodedDataLength
   })
   const t0 = Date.now()
-  await page.goto(`http://localhost:${port}/?perf`, { waitUntil: 'commit' })
+  await page.goto(`http://localhost:${port}/?perf${scenario === 'e' ? '&gl=1' : ''}`, { waitUntil: 'commit' })
   // o .hud vem depois do .preloader no HTML: se ele existe e o preloader não, a cortina já abriu
   await page.waitForFunction(() => window.__film && document.querySelector('.hud') && !document.querySelector('.preloader'), null, {
     timeout: 120000,
@@ -72,6 +83,29 @@ async function visit(scenario) {
   if (scenario === 'b') await scroll(0.5, 30), await page.waitForTimeout(2000)
   if (scenario === 'c') await scroll(1, 60), await page.waitForTimeout(2000)
   if (scenario === 'd') await scroll(1, 12), await page.waitForTimeout(1500)
+  if (scenario === 'e') {
+    // rola até Pavimentos (~18 s), abre "Escolha seu andar", a planta em 3D e três ambientes:
+    // sala, terraço e cozinha, com os três percursos filmados (o caso mais pesado)
+    const to = await page.evaluate(() => window.__lenis ? (292 / window.__tl.duration()) : 0.25)
+    await scroll(to, 18)
+    await page.waitForTimeout(1500)
+    const act = (sel) => page.evaluate((q) => document.querySelector(q).click(), sel)
+    await act('[data-explore]')
+    await page.waitForSelector('.ex')
+    await page.waitForTimeout(2500)
+    await act('.ex__go')
+    await page.waitForSelector('.pl[data-ready]', { timeout: 60000 })
+    await page.waitForTimeout(4000)
+    await act('.pl [data-amb="sala"]')
+    const at = (k) => page.waitForFunction((x) => window.__rooms && window.__rooms.cur === x && !window.__rooms.busy, k, { timeout: 60000 })
+    await at('sala')
+    for (const k of ['terraco', 'sala', 'cozinha']) {
+      await page.waitForTimeout(2500)
+      await act(`.rm [data-amb="${k}"]`)
+      await at(k)
+    }
+    await page.waitForTimeout(2500)
+  }
   const film = await page.evaluate(() => {
     const f = window.__film
     return { blank: f.blankFrames, preview: f.previewLog.length, y: scrollY }
@@ -89,7 +123,7 @@ async function visit(scenario) {
 }
 
 const MB = (b) => (b / 1e6).toFixed(1)
-const label = { a: 'a) sai em 10 s', b: 'b) até a metade', c: 'c) até o fim', d: 'd) fim, rápido (12 s)' }
+const label = { a: 'a) sai em 10 s', b: 'b) até a metade', c: 'c) até o fim', d: 'd) fim, rápido (12 s)', e: 'e) planta + 3 ambientes' }
 console.log(`${mobile ? 'celular 390×844 @3 · 4G 30 Mbps, 40 ms' : 'desktop 1920×1080 · 100 Mbps, 20 ms'} · cache vazio`)
 for (const s of only) {
   const r = await visit(s)
