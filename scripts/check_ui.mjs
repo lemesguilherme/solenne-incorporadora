@@ -181,7 +181,7 @@ const vh = (page) => page.evaluate(() => window.__tl.time())
   await page.keyboard.press('ArrowUp')
   ok(Number(await val()) === start + 1, `seta para cima sobe um andar (${start} → ${await val()})`)
   await page.keyboard.press('End')
-  ok((await val()) === '20' && (await page.locator('[data-c="typo"]').textContent()) === 'Cobertura duplex' && (await page.locator('[data-c="area"]').textContent()) === '640 m²', 'End vai ao 20º: a ficha mostra a Cobertura duplex, 640 m²')
+  ok((await val()) === '20' && (await page.locator('[data-c="typo"]').textContent()) === 'Cobertura duplex' && (await page.locator('[data-c="area"]').textContent()) === '640\u00A0m²', 'End vai ao 20º: a ficha mostra a Cobertura duplex, 640 m²')
   await page.keyboard.press('Home')
   ok((await val()) === '1' && (await page.locator('[data-c="typo"]').textContent()) === 'Garden', 'Home vai ao 1º: Garden')
   await page.waitForTimeout(150)
@@ -440,6 +440,58 @@ const vh = (page) => page.evaluate(() => window.__tl.time())
   await page.waitForTimeout(800)
   ok(!(await page.locator('.ex, .pl, .rm, .pano').count()), 'os botões de voltar fecham tudo')
   await ctx.close()
+}
+
+// celular com a planta em 3D: a maquete cabe na área livre, o primeiro toque num ponto mostra o nome
+for (const [w, h] of [[390, 844], [360, 740]]) {
+  const gpu = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] })
+  const ctx = await gpu.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  const page = await ctx.newPage()
+  page.on('pageerror', (e) => ok(false, `pageerror ${e.message}`))
+  await page.goto('http://localhost:4325/?perf&gl=1')
+  await page.waitForFunction(() => !document.querySelector('.preloader'), null, { timeout: 60000 })
+  console.log(`Etapa 2, celular ${w}×${h} com a planta em 3D`)
+  await page.locator('.lift').tap()
+  await page.locator('.elevator [data-floor="pavimentos"]').tap()
+  await settle(page)
+  await page.locator('[data-explore]').first().tap()
+  await page.waitForSelector('.ex')
+  await page.waitForTimeout(1000)
+  for (const [floor, name] of [[1, 'Garden'], [11, 'Tipo'], [20, 'Cobertura']]) {
+    await page.evaluate((f) => window.__ex.select(f), floor)
+    await page.waitForTimeout(400)
+    await page.locator('.ex__go').tap()
+    await page.waitForSelector('.pl[data-ready]', { timeout: 30000 })
+    await page.waitForTimeout(2400)
+    // os pontos marcam o centro de cada ambiente: todos dentro da área livre, a 16 px ou mais das bordas
+    const fit = () => page.evaluate(() => {
+      const s = getComputedStyle(document.querySelector('.pl'))
+      const y0 = parseFloat(s.getPropertyValue('--a0')), y1 = innerHeight - parseFloat(s.getPropertyValue('--a1'))
+      return [...document.querySelectorAll('.pspot')].filter((b) => b.style.visibility !== 'hidden').map((b) => b.querySelector('i').getBoundingClientRect()).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })).filter((c) => c.x < 16 || c.x > innerWidth - 16 || c.y < y0 || c.y > y1).length
+    })
+    ok((await fit()) === 0, `${name}: a maquete fica dentro da área livre, entre o título e a gaveta`)
+    if (floor === 20) for (const lv of ['0', '1']) {
+      await page.locator(`[data-level="${lv}"]`).tap()
+      await page.waitForTimeout(2200)
+      ok((await fit()) === 0, `Cobertura, ${lv === '0' ? '19º' : '20º'}: a maquete fica dentro da área livre`)
+    }
+    const spot = page.locator('.pspot').filter({ hasText: floor === 20 ? 'Suíte' : 'Sala' }).first()
+    await spot.locator('i').tap()
+    await page.waitForTimeout(350)
+    const label = await spot.locator('span').boundingBox()
+    ok(!(await page.locator('.rm').count()) && (await spot.evaluate((b) => b.classList.contains('is-named') && getComputedStyle(b.querySelector('span')).opacity === '1')), `${name}: o primeiro toque no ponto mostra o nome do ambiente`)
+    ok(label && label.x >= 4 && label.x + label.width <= w - 4, `${name}: o nome cabe na tela`)
+    await spot.locator('i').tap()
+    await page.waitForFunction(() => window.__rooms && !window.__rooms.busy, null, { timeout: 30000 })
+    ok((await page.locator('.rm').count()) === 1, `${name}: o segundo toque abre o ambiente`)
+    await page.locator('.rm__close').tap()
+    await page.waitForFunction(() => !document.querySelector('.rm'))
+    await page.locator('.pl__close').tap()
+    await page.waitForFunction(() => !document.querySelector('.pl'))
+    await page.waitForTimeout(500)
+  }
+  await ctx.close()
+  await gpu.close()
 }
 // reduzir movimento: fades, poster no lugar do 3D e nenhum filme
 {
