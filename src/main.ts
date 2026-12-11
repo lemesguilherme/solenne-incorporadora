@@ -58,6 +58,21 @@ let lenis: Lenis | undefined
 let st: ScrollTrigger | undefined
 
 /** CTAs "Agende sua visita": rola até o formulário e põe o foco no primeiro campo ao chegar. */
+/** Etapa 2: "Escolha seu andar". O módulo (fachada interativa, planta, ambientes) só é baixado no
+ *  clique; passar o mouse ou focar o botão adianta o pedaço de código, que é pequeno. */
+function setupExplore() {
+  const load = () => import('./explore/index')
+  document.querySelectorAll<HTMLButtonElement>('[data-explore]').forEach((btn) => {
+    btn.addEventListener('pointerenter', load, { once: true })
+    btn.addEventListener('focus', load, { once: true })
+    btn.addEventListener('click', async () => {
+      const typo = document.querySelector<HTMLElement>('.s-pav [role="tab"][aria-selected="true"]')?.dataset.typo as 'garden' | 'tipo' | 'cobertura' | undefined
+      const { openExplore } = await load()
+      openExplore({ typo, pause: () => lenis?.stop(), resume: () => lenis?.start() })
+    })
+  })
+}
+
 function setupCtas() {
   const visit = document.querySelector<HTMLElement>('#visita')!
   document.querySelectorAll<HTMLAnchorElement>('[data-cta]').forEach((a) =>
@@ -111,6 +126,7 @@ async function bootReduced() {
   setupElevator({ go: (key) => document.querySelector(`.s-${sectionOf(key)}`)?.scrollIntoView(), mobile })
   setupVisit()
   setupCtas()
+  setupExplore()
   document.querySelector('.preloader')?.remove()
   document.body.classList.remove('is-loading')
 }
@@ -199,6 +215,7 @@ async function boot() {
   if (params.has('perf')) (window as any).__lenis = lenis
   setupVisit()
   setupCtas()
+  setupExplore()
 
   window.addEventListener('resize', () => {
     film.resize()

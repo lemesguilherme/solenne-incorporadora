@@ -1,0 +1,468 @@
+// Etapa 2, fachada interativa: "Escolha seu andar".
+// Uma camada modal sobre o filme, com a mesma imagem do repouso de Pavimentos (o keyframe 02) no mesmo
+// enquadramento (cover + posição do quadro, src/explore/data.ts → frameRect). As faixas dos andares vêm
+// de src/floors.json e são desenhadas num SVG com o viewBox do quadro lógico, dentro do mesmo retângulo
+// da imagem: acompanham a fachada em qualquer tela.
+// - trilho vertical (role=slider): setas, Home/End, PageUp/PageDown; Enter abre a planta
+// - ficha do andar (no celular, gaveta na base; a fachada sobe para a faixa não ficar atrás dela)
+// - pontos de vista: Aérea e Rua entram pelo óculo (T3); Entardecer ↔ Hora azul é um crossfade em dois
+//   tempos sobre a mesma torre (o céu escurece, depois as janelas acendem)
+// - "Explorar planta": a faixa do andar se abre até a tela cheia (T2) e mostra a planta 3D
+// - "Vista do andar": panorama arrastável com a vista daquela altura
+// Nada daqui é baixado antes do clique em "Escolha seu andar" (src/main.ts importa este módulo sob demanda).
+import gsap from 'gsap'
+import './explore.css'
+import { fitOpsz } from '../opsz'
+import { ALT_VIEWS, BANDS, FLOORS, FRONT, REF, TOWER, VIEWS, floorView, frameRect, ord, pick, typoOf, viewOf, type TypoKey, type ViewKey } from './data'
+import { announce, clamp, el, picture, ready, reducedMotion, trap } from './dom'
+import { oculus as fxOculus } from './fx'
+import { openPlan, warmPlan } from './plan'
+
+export type ExploreOpts = { typo?: TypoKey; trigger?: HTMLElement | null; pause?: () => void; resume?: () => void }
+
+const START: Record<TypoKey, number> = { garden: 1, tipo: 15, cobertura: 23 }
+const isFront = (v: ViewKey) => v === 'entardecer' || v === 'noite'
+let active = false
+
+export function openExplore(opts: ExploreOpts = {}) {
+  if (active) return
+  active = true
+  const reduced = reducedMotion()
+  const mq = matchMedia('(max-width: 760px)')
+  const tall = () => mq.matches && innerWidth / innerHeight <= 0.66
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches
+
+  const root = el(`
+<div class="ex" role="dialog" aria-modal="true" aria-labelledby="ex-title" data-tone="day" data-view="entardecer">
+  <div class="ex__stage">
+    <div class="ex__layer ex__front">
+      <div class="ex__frame">
+        <div class="ex__imgs"></div>
+        <svg class="ex__bands" viewBox="0 0 ${REF.w} ${REF.h}" preserveAspectRatio="none" aria-hidden="true">
+          <g data-hits></g>
+          <g class="ex__band" visibility="hidden"><rect /><path class="rim" /><path class="glint" /></g>
+        </svg>
+      </div>
+    </div>
+    <div class="ex__ring" aria-hidden="true"></div>
+  </div>
+  <div class="ex__veil" aria-hidden="true"></div>
+  <header class="ex__top">
+    <div>
+      <p class="ex__eyebrow">Ourela · fachada poente</p>
+      <h2 id="ex-title" class="display ex__title">Escolha <em>seu andar.</em></h2>
+    </div>
+    <button type="button" class="ex__close" aria-label="Voltar ao filme"><span>Voltar ao filme</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+  </header>
+  <p class="ex__tag" aria-hidden="true"><b data-t="n"></b><span data-t="l"></span></p>
+  <div class="ex__rail">
+    <p class="ex__zones" aria-hidden="true"><span>Cobertura</span><span>Tipo</span><span>Garden</span></p>
+    <div class="ex__track" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Andar" aria-valuemin="1" aria-valuemax="${FLOORS}" aria-keyshortcuts="Enter">
+      <div class="ex__ticks" aria-hidden="true">${Array.from({ length: FLOORS }, (_, i) => `<i data-n="${FLOORS - i}"></i>`).join('')}</div>
+      <div class="ex__thumb" aria-hidden="true"><b data-thumb></b></div>
+    </div>
+  </div>
+  <section class="ex__card" aria-labelledby="ex-floor">
+    <p class="ex__typo" data-c="typo"></p>
+    <h3 id="ex-floor" class="ex__floor"><span data-c="n"></span> pavimento</h3>
+    <dl class="ex__dl">
+      <div><dt>Área privativa</dt><dd data-c="area"></dd></div>
+      <div><dt>Suítes</dt><dd data-c="suites"></dd></div>
+      <div><dt>Vagas</dt><dd data-c="vagas"></dd></div>
+      <div><dt data-c="xk"></dt><dd data-c="xv"></dd></div>
+      <div class="wide"><dt>Orientação solar</dt><dd data-c="sol"></dd></div>
+      <div class="wide"><dt>Vista</dt><dd data-c="view"></dd></div>
+    </dl>
+    <div class="ex__actions">
+      <button type="button" class="btn ex__go">Explorar planta</button>
+      <button type="button" class="link ex__pano-btn">Vista do andar</button>
+    </div>
+  </section>
+  <div class="ex__views" role="radiogroup" aria-label="Pontos de vista">
+    ${VIEWS.map((v) => `<button type="button" role="radio" aria-checked="false" tabindex="-1" data-view="${v.key}">${v.label}</button>`).join('')}
+  </div>
+  <p class="visually-hidden" aria-live="polite" data-live></p>
+</div>`)
+  const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!
+  const frame = q('.ex__frame')
+  const imgs = q('.ex__imgs')
+  const svg = q<SVGSVGElement>('.ex__bands')
+  const hits = q<SVGGElement>('[data-hits]')
+  const band = q<SVGGElement>('.ex__band')
+  const tag = q('.ex__tag')
+  const track = q('.ex__track')
+  const thumb = q('.ex__thumb')
+  const card = q('.ex__card')
+  const live = q('[data-live]')
+  const ring = q('.ex__ring')
+  const stage = q('.ex__stage')
+  const radios = [...root.querySelectorAll<HTMLButtonElement>('.ex__views button')]
+  const ticks = [...root.querySelectorAll<HTMLElement>('.ex__ticks i')]
+
+  // ---- imagens da fachada: o dia é a mesma imagem que o filme já baixou; a noite só entra quando pedida
+  const isTall = tall()
+  const crop = isTall ? FRONT.crop : { x: 0, w: REF.w }
+  imgs.style.left = `${(crop.x / REF.w) * 100}%`
+  imgs.style.width = `${(crop.w / REF.w) * 100}%`
+  imgs.innerHTML = picture(isTall ? FRONT.day.tall : FRONT.day.wide, 'A torre Ourela no fim da tarde, vista de frente', 'ex__img is-day')
+  let nightOff: HTMLImageElement | undefined
+  let nightOn: HTMLImageElement | undefined
+  const loadNight = () => {
+    if (!nightOff) {
+      const sfx = isTall ? '-p' : ''
+      imgs.insertAdjacentHTML('beforeend', picture(FRONT.night.off + sfx, '', 'ex__img is-off') + picture(FRONT.night.on + sfx, '', 'ex__img is-on'))
+      nightOff = imgs.querySelector<HTMLImageElement>('.is-off')!
+      nightOn = imgs.querySelector<HTMLImageElement>('.is-on')!
+    }
+    return Promise.all([ready(nightOff), ready(nightOn)])
+  }
+
+  // ---- faixas
+  hits.innerHTML = Object.entries(BANDS)
+    .map(([n, b]) => `<rect data-n="${n}" x="${TOWER.x0 - 14}" y="${b.y0}" width="${TOWER.x1 - TOWER.x0 + 28}" height="${b.y1 - b.y0}" />`)
+    .join('')
+  let floor = 0
+  let view: ViewKey = 'entardecer'
+  let lastFront: ViewKey = 'entardecer'
+  let rect = frameRect(innerWidth, innerHeight, isTall)
+  let lift = 0 // px que a fachada sobe no celular para a faixa aparecer acima da gaveta
+
+  const layout = () => {
+    rect = frameRect(innerWidth, innerHeight, isTall)
+    Object.assign(frame.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` })
+    place()
+  }
+  const bandBox = (n: number) => {
+    const b = BANDS[n]
+    if (!b) return null
+    return { x: rect.x + TOWER.x0 * rect.s, y: rect.y + b.y0 * rect.s - lift, w: (TOWER.x1 - TOWER.x0) * rect.s, h: (b.y1 - b.y0) * rect.s }
+  }
+  const place = () => {
+    const b = BANDS[floor]
+    // no celular a gaveta cobre a base: a fachada sobe até a faixa ficar na área livre
+    const sheet = mq.matches ? card.offsetHeight : 0
+    root.style.setProperty('--sheet', `${sheet}px`)
+    const free = innerHeight - sheet
+    const yc = b ? rect.y + ((b.y0 + b.y1) / 2) * rect.s : rect.y + rect.h
+    lift = mq.matches && isFront(view) ? clamp(yc - free * 0.6, 0, Math.max(0, sheet - 6)) : 0
+    frame.style.transform = `translate3d(0, ${-lift}px, 0)`
+    const on = isFront(view)
+    svg.style.visibility = on ? 'visible' : 'hidden'
+    if (!on) return void (tag.style.visibility = 'hidden')
+    if (b) {
+      band.setAttribute('visibility', 'visible')
+      const w = TOWER.x1 - TOWER.x0
+      band.querySelector('rect')!.setAttribute('x', String(TOWER.x0))
+      band.querySelector('rect')!.setAttribute('y', String(b.y0))
+      band.querySelector('rect')!.setAttribute('width', String(w))
+      band.querySelector('rect')!.setAttribute('height', String(b.y1 - b.y0))
+      const d = `M${TOWER.x0} ${b.y0}h${w}M${TOWER.x0} ${b.y1}h${w}`
+      band.querySelector('.rim')!.setAttribute('d', d)
+      band.querySelector('.glint')!.setAttribute('d', d)
+    } else band.setAttribute('visibility', 'hidden')
+    // etiqueta: à direita da faixa; sem espaço, à esquerda. Abaixo do quadro: na base da torre.
+    tag.style.visibility = 'visible'
+    tag.dataset.below = String(!b)
+    const box = bandBox(floor)
+    const tw = tag.offsetWidth
+    const th = tag.offsetHeight
+    if (box) {
+      const right = box.x + box.w + 18 + tw < innerWidth - (mq.matches ? 64 : 150)
+      const x = right ? box.x + box.w + 18 : Math.max(10, box.x - 18 - tw)
+      tag.dataset.side = right ? 'r' : 'l'
+      tag.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(box.y + box.h / 2 - th / 2)}px, 0)`
+    } else {
+      const cx = rect.x + ((TOWER.x0 + TOWER.x1) / 2) * rect.s
+      tag.dataset.side = 'b'
+      tag.style.transform = `translate3d(${Math.round(clamp(cx - tw / 2, 10, innerWidth - tw - 10))}px, ${Math.round(free - th - (mq.matches ? 74 : 28))}px, 0)`
+    }
+  }
+
+  const setText = (k: string, v: string) => (card.querySelector(`[data-c="${k}"]`)!.textContent = v)
+  const select = (n: number, how: 'init' | 'rail' | 'band' = 'rail') => {
+    n = clamp(Math.round(n), 1, FLOORS)
+    if (n === floor) return
+    const prev = floor ? typoOf(floor) : null
+    floor = n
+    const t = typoOf(n)
+    setText('typo', t.name)
+    setText('n', ord(n))
+    setText('area', t.area)
+    setText('suites', t.suites)
+    setText('vagas', t.vagas)
+    setText('xk', t.extra[0])
+    setText('xv', t.extra[1])
+    setText('sol', t.sol)
+    setText('view', viewOf(n))
+    tag.querySelector('[data-t="n"]')!.textContent = ord(n)
+    tag.querySelector('[data-t="l"]')!.textContent = BANDS[n] ? t.name : `${t.name}, abaixo do quadro`
+    track.setAttribute('aria-valuenow', String(n))
+    track.setAttribute('aria-valuetext', `${ord(n)} pavimento, ${t.name}`)
+    thumb.style.setProperty('--p', String((n - 1) / (FLOORS - 1)))
+    thumb.querySelector('[data-thumb]')!.textContent = String(n)
+    ticks.forEach((i) => i.classList.toggle('on', Number(i.dataset.n) === n))
+    root.dataset.typo = t.key
+    if (how !== 'init') {
+      announce(live, `${ord(n)} pavimento. ${t.name}, ${t.area}, ${t.suites} suítes, ${t.vagas} vagas. ${BANDS[n] ? '' : 'Abaixo do quadro.'}`)
+      if (!reduced && prev && prev.key !== t.key) gsap.fromTo(card.querySelectorAll('.ex__typo, .ex__dl'), { autoAlpha: 0.3 }, { autoAlpha: 1, duration: 0.4, ease: 'power1.out' })
+      // escolher um andar numa vista sem faixas volta para a fachada de frente
+      if (!isFront(view)) return void setView(lastFront)
+    }
+    place()
+  }
+
+  hits.addEventListener('click', (e) => {
+    const n = Number((e.target as SVGElement).dataset?.n)
+    if (n) select(n, 'band')
+  })
+  if (fine) hits.addEventListener('pointerover', (e) => {
+    const n = Number((e.target as SVGElement).dataset?.n)
+    if (n) select(n, 'band')
+  })
+
+  // ---- trilho (slider vertical)
+  const fromY = (y: number) => {
+    const r = track.getBoundingClientRect()
+    const pad = 22
+    return 1 + (1 - clamp((y - r.top - pad) / (r.height - 2 * pad))) * (FLOORS - 1)
+  }
+  let dragging = false
+  track.addEventListener('pointerdown', (e) => {
+    dragging = true
+    track.setPointerCapture(e.pointerId)
+    select(fromY(e.clientY))
+  })
+  track.addEventListener('pointermove', (e) => dragging && select(fromY(e.clientY)))
+  const drop = () => (dragging = false)
+  track.addEventListener('pointerup', drop)
+  track.addEventListener('pointercancel', drop)
+  track.addEventListener('keydown', (e) => {
+    const step: Record<string, number> = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 5, PageDown: -5 }
+    if (e.key in step) select(floor + step[e.key])
+    else if (e.key === 'Home') select(1)
+    else if (e.key === 'End') select(FLOORS)
+    else if (e.key === 'Enter') goPlan()
+    else return
+    e.preventDefault()
+  })
+
+  // ---- pontos de vista
+  const alts = new Map<string, HTMLElement>()
+  const altLayer = (key: 'aerea' | 'rua') => {
+    let l = alts.get(key)
+    if (!l) {
+      const v = VIEWS.find((x) => x.key === key)!
+      l = el(`<div class="ex__layer ex__alt" hidden>${picture(pick(ALT_VIEWS[key]), v.alt, 'ex__img')}</div>`)
+      l.querySelector('img')!.style.objectPosition = v.pos!
+      stage.insertBefore(l, ring)
+      alts.set(key, l)
+    }
+    return l
+  }
+  const layerOf = (v: ViewKey) => (isFront(v) ? q('.ex__front') : altLayer(v as 'aerea' | 'rua'))
+  let busy = false
+  let lightTl: gsap.core.Timeline | undefined
+  /** Entardecer ↔ Hora azul sobre a mesma torre: primeiro o céu, depois as janelas. */
+  const setLight = (night: boolean, instant = false) => {
+    lightTl?.kill()
+    root.dataset.tone = night ? 'night' : 'day'
+    if (!nightOff || !nightOn) return
+    const off = nightOff.closest('picture')!
+    const on = nightOn.closest('picture')!
+    if (instant || reduced) return void gsap.set([off, on], { opacity: night ? 1 : 0 })
+    lightTl = gsap.timeline()
+    if (night) lightTl.to(off, { opacity: 1, duration: 1.5, ease: 'sine.inOut' }).to(on, { opacity: 1, duration: 1.3, ease: 'power2.in' }, 0.9)
+    else lightTl.to(on, { opacity: 0, duration: 0.9, ease: 'power1.out' }).to(off, { opacity: 0, duration: 1.4, ease: 'sine.inOut' }, 0.5)
+  }
+  const oculus = (incoming: HTMLElement, out: HTMLElement) => (stage.insertBefore(incoming, ring), fxOculus(incoming, out, ring, reduced))
+  const setView = async (v: ViewKey) => {
+    if (busy || v === view) return
+    busy = true
+    const from = view
+    radios.forEach((r) => {
+      const on = r.dataset.view === v
+      r.setAttribute('aria-checked', String(on))
+      r.tabIndex = on ? 0 : -1
+    })
+    root.dataset.loading = '1'
+    if (v === 'noite') await loadNight()
+    const incoming = layerOf(v)
+    if (!isFront(v)) await ready(incoming.querySelector('img'))
+    delete root.dataset.loading
+    view = v
+    root.dataset.view = v
+    announce(live, `Ponto de vista: ${VIEWS.find((x) => x.key === v)!.label}.`)
+    if (isFront(from) && isFront(v)) {
+      setLight(v === 'noite')
+      lastFront = v
+    } else {
+      const out = layerOf(from)
+      if (isFront(v)) {
+        lastFront = v
+        setLight(v === 'noite', true)
+      } else root.dataset.tone = 'day'
+      place()
+      await oculus(incoming, out)
+    }
+    place()
+    busy = false
+  }
+  radios.forEach((r, i) => {
+    r.addEventListener('click', () => setView(r.dataset.view as ViewKey))
+    r.addEventListener('keydown', (e) => {
+      const j = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (i + 1) % radios.length : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (i - 1 + radios.length) % radios.length : -1
+      if (j < 0) return
+      e.preventDefault()
+      radios[j].focus()
+      setView(radios[j].dataset.view as ViewKey)
+    })
+  })
+  radios.find((r) => r.dataset.view === view)!.setAttribute('aria-checked', 'true')
+  radios.find((r) => r.dataset.view === view)!.tabIndex = 0
+
+  // ---- planta (T2) e vista do andar
+  const go = q<HTMLButtonElement>('.ex__go')
+  const goPlan = async () => {
+    if (busy) return
+    if (!isFront(view)) await setView(lastFront)
+    const box = bandBox(floor) ?? { x: rect.x + TOWER.x0 * rect.s, y: innerHeight - (mq.matches ? card.offsetHeight : 0) - 10, w: (TOWER.x1 - TOWER.x0) * rect.s, h: 8 }
+    openPlan({ typo: typoOf(floor).key, floor, from: box, zoom: frame, night: view === 'noite' })
+  }
+  go.addEventListener('click', goPlan)
+  const warm = () => warmPlan(typoOf(floor).key)
+  go.addEventListener('pointerenter', warm)
+  go.addEventListener('focus', warm)
+  q('.ex__pano-btn').addEventListener('click', () => openPano(floor))
+
+  // ---- abrir e fechar
+  const page = [...document.body.children].filter((c) => c !== root && !(c as HTMLElement).classList.contains('preloader')) as HTMLElement[]
+  const close = () => {
+    if (!active) return
+    active = false
+    window.removeEventListener('resize', layout)
+    page.forEach((c) => c.removeAttribute('inert'))
+    release() // depois de liberar a página: o foco volta ao botão que abriu
+    document.documentElement.classList.remove('ex-open')
+    opts.resume?.()
+    gsap.to(root, { opacity: 0, duration: reduced ? 0.15 : 0.45, ease: 'power1.inOut', onComplete: () => root.remove() })
+  }
+  q('.ex__close').addEventListener('click', close)
+  root.addEventListener('wheel', (e) => e.preventDefault(), { passive: false })
+  document.body.appendChild(root)
+  document.documentElement.classList.add('ex-open')
+  const back = document.activeElement // antes de a página ficar inerte (um elemento inerte perde o foco)
+  page.forEach((c) => c.setAttribute('inert', ''))
+  opts.pause?.()
+  fitOpsz(root)
+  select(START[opts.typo ?? 'tipo'], 'init')
+  layout()
+  window.addEventListener('resize', layout)
+  const release = trap(root, close, track, back)
+  gsap.fromTo(root, { opacity: 0 }, { opacity: 1, duration: reduced ? 0.15 : 0.5, ease: 'power1.out' })
+  if (!reduced) gsap.from(root.querySelectorAll('.ex__top > div, .ex__card, .ex__rail, .ex__views'), { y: 14, opacity: 0, duration: 0.6, ease: 'power2.out', stagger: 0.06, delay: 0.12, clearProps: 'transform,opacity' })
+  requestAnimationFrame(place)
+  if (new URLSearchParams(location.search).has('perf')) (window as any).__ex = { select, setView, get floor() { return floor }, get view() { return view }, bandBox }
+}
+
+/** Vista do andar: panorama arrastável (mouse, toque e setas) sobre um quadro real do filme. */
+function openPano(n: number) {
+  const v = floorView(n)
+  const small = matchMedia('(max-width: 760px)').matches
+  const root = el(`
+<div class="pano" role="dialog" aria-modal="true" aria-labelledby="pano-title">
+  <div class="pano__view" tabindex="0" role="img" aria-label="Vista aproximada do ${ord(n)} andar: ${v.note}. Arraste ou use as setas para olhar em volta.">
+    <img class="pano__img" src="${small ? v.small : v.wide}" alt="" draggable="false" />
+  </div>
+  <div class="pano__bar">
+    <p id="pano-title" class="pano__label"><b>Vista aproximada do ${ord(n)} andar</b><span>${v.note}</span></p>
+    <button type="button" class="pill pano__close">Fechar vista</button>
+  </div>
+  <p class="pano__hint" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4" /></svg>Arraste para olhar em volta</p>
+</div>`)
+  const viewEl = root.querySelector<HTMLElement>('.pano__view')!
+  const img = root.querySelector<HTMLImageElement>('.pano__img')!
+  const [bx0, by0, bx1, by1] = v.box
+  const pos = { x: 0, y: 0, w: 0, h: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 }
+  const apply = () => (img.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`)
+  const fit = (keep = false) => {
+    const vw = innerWidth
+    const vh = innerHeight
+    // a região da imagem cobre a tela com 28% de folga na dimensão que limita: sobra para arrastar
+    const s = Math.max(vw / (bx1 - bx0), vh / (by1 - by0)) * 1.28
+    pos.w = s
+    pos.h = (s * 9) / 16
+    // s é a largura da imagem inteira em px quando a região tem (bx1 − bx0) dela
+    const hImg = (s * 9) / 16
+    const sy = Math.max(vh / ((by1 - by0) * hImg), 1)
+    pos.w = s * sy
+    pos.h = hImg * sy
+    img.style.width = `${pos.w}px`
+    img.style.height = `${pos.h}px`
+    pos.maxX = -bx0 * pos.w
+    pos.minX = vw - bx1 * pos.w
+    pos.maxY = -by0 * pos.h
+    pos.minY = vh - by1 * pos.h
+    if (!keep) {
+      pos.x = (pos.minX + pos.maxX) / 2
+      pos.y = (pos.minY + pos.maxY) / 2
+    }
+    move(0, 0)
+  }
+  const move = (dx: number, dy: number) => {
+    pos.x = clamp(pos.x + dx, Math.min(pos.minX, pos.maxX), Math.max(pos.minX, pos.maxX))
+    pos.y = clamp(pos.y + dy, Math.min(pos.minY, pos.maxY), Math.max(pos.minY, pos.maxY))
+    apply()
+  }
+  let last: { x: number; y: number } | null = null
+  let vel = { x: 0, y: 0 }
+  let glide = 0
+  viewEl.addEventListener('pointerdown', (e) => {
+    cancelAnimationFrame(glide)
+    last = { x: e.clientX, y: e.clientY }
+    vel = { x: 0, y: 0 }
+    viewEl.setPointerCapture(e.pointerId)
+    root.classList.add('is-used')
+  })
+  viewEl.addEventListener('pointermove', (e) => {
+    if (!last) return
+    vel = { x: e.clientX - last.x, y: e.clientY - last.y }
+    move(vel.x, vel.y)
+    last = { x: e.clientX, y: e.clientY }
+  })
+  const end = () => {
+    if (!last) return
+    last = null
+    if (reducedMotion()) return
+    const step = () => {
+      vel.x *= 0.92
+      vel.y *= 0.92
+      move(vel.x, vel.y)
+      if (Math.abs(vel.x) + Math.abs(vel.y) > 0.4) glide = requestAnimationFrame(step)
+    }
+    glide = requestAnimationFrame(step)
+  }
+  viewEl.addEventListener('pointerup', end)
+  viewEl.addEventListener('pointercancel', end)
+  viewEl.addEventListener('keydown', (e) => {
+    const d: Record<string, [number, number]> = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }
+    if (!(e.key in d)) return
+    e.preventDefault()
+    root.classList.add('is-used')
+    move(...d[e.key])
+  })
+  const onResize = () => fit(true)
+  const close = () => {
+    release()
+    cancelAnimationFrame(glide)
+    window.removeEventListener('resize', onResize)
+    gsap.to(root, { opacity: 0, duration: 0.3, onComplete: () => root.remove() })
+  }
+  root.querySelector('.pano__close')!.addEventListener('click', close)
+  document.body.appendChild(root)
+  fit()
+  window.addEventListener('resize', onResize)
+  const release = trap(root, close, root.querySelector<HTMLElement>('.pano__close'))
+  gsap.fromTo(root, { opacity: 0 }, { opacity: 1, duration: 0.4 })
+  if (!reducedMotion()) ready(img).then(() => gsap.fromTo(pos, { x: pos.x + 40 }, { x: pos.x, duration: 1.4, ease: 'power2.out', onUpdate: apply }))
+  if (new URLSearchParams(location.search).has('perf')) (window as any).__pano = pos
+}
