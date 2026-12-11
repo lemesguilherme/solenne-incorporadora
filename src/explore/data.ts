@@ -11,7 +11,7 @@ export type Typo = { key: TypoKey; name: string; floors: [number, number]; area:
 export const TYPOS: Record<TypoKey, Typo> = {
   garden: { key: 'garden', name: 'Garden', floors: [1, 1], area: '410 m²', suites: '4', vagas: '5', sol: 'Sala e jardim ao poente', extra: ['Jardim privativo', '180 m²'] },
   tipo: { key: 'tipo', name: 'Tipo', floors: [2, 18], area: '286 m²', suites: '4', vagas: '4', sol: 'Sala ao poente, suítes ao nascente', extra: ['Unidades', '2 por andar'] },
-  cobertura: { key: 'cobertura', name: 'Cobertura duplex', floors: [19, 20], area: '640 m²', suites: '5', vagas: '6', sol: 'Poente, com terraço em volta', extra: ['Piscina', 'Privativa, no terraço'] },
+  cobertura: { key: 'cobertura', name: 'Cobertura duplex', floors: [19, 20], area: '640 m²', suites: '5', vagas: '6', sol: 'Poente, com terraço em volta', extra: ['Piscina', 'Privativa, no terraço do 19º'] },
 }
 export const FLOORS = floorsJson.count
 export const typoOf = (n: number): Typo => (n <= TYPOS.garden.floors[1] ? TYPOS.garden : n >= TYPOS.cobertura.floors[0] ? TYPOS.cobertura : TYPOS.tipo)

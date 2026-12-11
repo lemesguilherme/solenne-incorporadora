@@ -805,7 +805,7 @@ def build(key, tiles):
         for r in rooms:
             x0, y0, x1, y1 = r["rect"]
             shell.quad([(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)], r["floor"])
-            shell.box(x0, y0, -0.22, x1, y1, -0.001, "gesso")  # laje
+            shell.box(x0, y0, -0.22, x1, y1, -0.02, "gesso")  # laje (2 cm abaixo do piso: com a malha comprimida, 1 mm de folga fazia as duas faces disputarem a frente)
             amb = bpy.data.objects.new("amb_" + r["name"], None)
             bpy.context.scene.collection.objects.link(amb)
             amb.parent = root
