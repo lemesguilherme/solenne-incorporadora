@@ -9,9 +9,9 @@ export type TypoKey = 'garden' | 'tipo' | 'cobertura'
 export type Typo = { key: TypoKey; name: string; floors: [number, number]; area: string; suites: string; vagas: string; sol: string; extra: [string, string] }
 
 export const TYPOS: Record<TypoKey, Typo> = {
-  garden: { key: 'garden', name: 'Garden', floors: [1, 1], area: '410 m²', suites: '4', vagas: '5', sol: 'Sala e jardim ao poente', extra: ['Jardim privativo', '180 m²'] },
-  tipo: { key: 'tipo', name: 'Tipo', floors: [2, 18], area: '286 m²', suites: '4', vagas: '4', sol: 'Sala ao poente, suítes ao nascente', extra: ['Unidades', '2 por andar'] },
-  cobertura: { key: 'cobertura', name: 'Cobertura duplex', floors: [19, 20], area: '640 m²', suites: '5', vagas: '6', sol: 'Poente, com terraço em volta', extra: ['Piscina', 'Privativa, no terraço do 19º'] },
+  garden: { key: 'garden', name: 'Garden', floors: [1, 1], area: '410\u00A0m²', suites: '4', vagas: '5', sol: 'Sala e jardim ao poente', extra: ['Jardim privativo', '180\u00A0m²'] },
+  tipo: { key: 'tipo', name: 'Tipo', floors: [2, 18], area: '286\u00A0m²', suites: '4', vagas: '4', sol: 'Sala ao poente, suítes ao nascente', extra: ['Unidades', '2 por andar'] },
+  cobertura: { key: 'cobertura', name: 'Cobertura duplex', floors: [19, 20], area: '640\u00A0m²', suites: '5', vagas: '6', sol: 'Poente, com terraço em volta', extra: ['Piscina', 'Privativa, no terraço do 19º'] },
 }
 export const FLOORS = floorsJson.count
 export const typoOf = (n: number): Typo => (n <= TYPOS.garden.floors[1] ? TYPOS.garden : n >= TYPOS.cobertura.floors[0] ? TYPOS.cobertura : TYPOS.tipo)
@@ -71,7 +71,7 @@ export const PHOTOS = amb.photos as Record<string, Series>
 export const CLIPS = amb.clips as Record<string, Clip>
 export type AmbKey = 'sala' | 'cozinha' | 'suite' | 'banho' | 'terraco'
 export const AMBS: { key: AmbKey; label: string; text: string; alt: string; pan: [number, number] }[] = [
-  { key: 'sala', label: 'Sala', text: 'Pé-direito de 7,40 m, ripas de cumaru e a escada em balanço.', alt: 'Sala com pé-direito duplo, oliveira e escada escultural', pan: [0.3, 0.62] },
+  { key: 'sala', label: 'Sala', text: 'Pé-direito de 7,40\u00A0m, ripas de cumaru e a escada em balanço.', alt: 'Sala com pé-direito duplo, oliveira e escada escultural', pan: [0.3, 0.62] },
   { key: 'cozinha', label: 'Cozinha', text: 'Ilha em travertino, marcenaria em nogueira e adega climatizada.', alt: 'Cozinha integrada com ilha em travertino', pan: [0.36, 0.66] },
   { key: 'suite', label: 'Suíte', text: 'Cabeceira ripada, vidro do piso ao teto e a cidade ao fundo.', alt: 'Suíte master com cabeceira ripada em nogueira', pan: [0.34, 0.62] },
   { key: 'banho', label: 'Banho', text: 'Banheira esculpida em pedra, claraboia e bancada dupla.', alt: 'Banho master com banheira de pedra diante do vidro', pan: [0.4, 0.6] },

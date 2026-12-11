@@ -40,10 +40,10 @@ const DATA: Record<Typo, { name: string; floor: string; area: string; suites: st
   garden: {
     name: 'Garden',
     floor: '1º pavimento, com jardim',
-    area: '410 m²',
+    area: '410\u00A0m²',
     suites: '4',
     units: '2 no andar',
-    view: 'Jardim privativo de 180 m²',
+    view: 'Jardim privativo de 180\u00A0m²',
     floors: [1],
     tag: ['1º', 'pavimento garden'],
     plancap: 'Planta esquemática do garden, sem escala.',
@@ -51,7 +51,7 @@ const DATA: Record<Typo, { name: string; floor: string; area: string; suites: st
   tipo: {
     name: 'Tipo',
     floor: '2º ao 18º pavimento',
-    area: '286 m²',
+    area: '286\u00A0m²',
     suites: '4',
     units: '2 por andar',
     view: 'Poente livre a partir do 8º',
@@ -62,7 +62,7 @@ const DATA: Record<Typo, { name: string; floor: string; area: string; suites: st
   cobertura: {
     name: 'Cobertura',
     floor: '19º e 20º pavimentos, duplex',
-    area: '640 m²',
+    area: '640\u00A0m²',
     suites: '5',
     units: '1 unidade',
     view: 'A cidade inteira, no poente',

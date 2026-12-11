@@ -22,10 +22,10 @@ type Spot = { x: number; y: number; t: string; d: string }
 const SPOTS: Spot[] = [
   { x: 172, y: 262, t: 'Oliveira centenária', d: 'Num vaso esculpido em um bloco único de pedra; a copa passa de três metros.' },
   { x: 292, y: 196, t: 'Ripas de cumaru', d: 'Painéis de madeira maciça do piso ao forro. Filtram o sol da tarde em faixas.' },
-  { x: 446, y: 272, t: 'Pé-direito de 7,40 m', d: 'Do piso ao forro, sem vigas aparentes. O mezanino corre por cima da sala.' },
-  { x: 640, y: 212, t: 'Luminária de papel de arroz', d: 'Duas esferas sobrepostas, com 1,40 m de altura, presas no ponto mais alto do teto.' },
+  { x: 446, y: 272, t: 'Pé-direito de 7,40\u00A0m', d: 'Do piso ao forro, sem vigas aparentes. O mezanino corre por cima da sala.' },
+  { x: 640, y: 212, t: 'Luminária de papel de arroz', d: 'Duas esferas sobrepostas, com 1,40\u00A0m de altura, presas no ponto mais alto do teto.' },
   { x: 1084, y: 468, t: 'Escada escultural em balanço', d: 'Degraus engastados na parede, sem pilar. O guarda-corpo é a própria curva da escada.' },
-  { x: 760, y: 652, t: 'Travertino em placas de 1,20 m', d: 'Piso contínuo da sala ao terraço, com acabamento levigado.' },
+  { x: 760, y: 652, t: 'Travertino em placas de 1,20\u00A0m', d: 'Piso contínuo da sala ao terraço, com acabamento levigado.' },
 ]
 
 const TR = gen.track.living

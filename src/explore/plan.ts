@@ -199,7 +199,7 @@ export function openPlan(o: PlanOpts) {
       const r = api?.roomAt(x, y)
       if (!r) return void (tip.dataset.on = '0')
       tip.querySelector('b')!.textContent = r.label
-      tip.querySelector('span')!.textContent = `${String(r.area).replace('.', ',')} m²`
+      tip.querySelector('span')!.textContent = `${String(r.area).replace('.', ',')}\u00A0m²`
       tip.dataset.on = '1'
       const w = tip.offsetWidth
       tip.style.transform = `translate3d(${Math.round(Math.min(innerWidth - w - 10, Math.max(10, x + 16)))}px, ${Math.round(Math.max(10, y - 54))}px, 0)`

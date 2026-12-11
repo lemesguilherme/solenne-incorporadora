@@ -125,7 +125,7 @@ export function openRooms(o: RoomsOpts) {
     const a = AMBS.find((x) => x.key === k)!
     const w = where(k)!
     const write = () => {
-      q('[data-r="where"]').textContent = `${w.room.label} · ${String(w.room.area).replace('.', ',')} m²`
+      q('[data-r="where"]').textContent = `${w.room.label} · ${String(w.room.area).replace('.', ',')}\u00A0m²`
       q('[data-r="title"]').textContent = a.label
       q('[data-r="text"]').textContent = a.text
       drawMap(k)

@@ -95,7 +95,7 @@ COB_0 = {  # 19º: social com pé-direito duplo, quatro suítes e, à frente do 
     "rooms": [
         room("piscina", -4, 1, 0, 14),
         room("terraco", 0, 0, 4, 14),
-        room("sala", 4, 0, 14, 9, label="Sala, pé-direito de 7,40 m"),
+        room("sala", 4, 0, 14, 9, label="Sala, pé-direito de 7,40\u00a0m"),
         room("cozinha", 4, 9, 11, 14),
         room("hall", 11, 9, 14, 12),
         room("lavabo", 11, 12, 12.5, 14),
