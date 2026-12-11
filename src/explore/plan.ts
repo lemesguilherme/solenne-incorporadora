@@ -6,6 +6,7 @@
 import gsap from 'gsap'
 import { fitOpsz } from '../opsz'
 import { deTypo, AMBS, PLANS, TYPOS, ambOf, ord, type AmbKey, type Room, type TypoKey } from './data'
+import plantas from '../plantas.json'
 import { announce, el, picture, ready, reducedMotion, trap } from './dom'
 import { unfold, type Box } from './fx'
 import { openRooms } from './rooms'
@@ -13,7 +14,9 @@ import type { LevelMode, SceneApi, Spot } from './scene'
 import { clock, lightAt, sunAt } from './sun'
 
 const small = () => matchMedia('(max-width: 760px)').matches
-const poster = (typo: TypoKey) => `/plantas/${typo}${small() ? '-m' : ''}`
+// nome publicado de cada modelo e poster, com o hash do conteúdo (scripts/build_plans.py)
+const FILES = plantas as Record<TypoKey, { glb: string; poster: string }>
+const poster = (typo: TypoKey) => `${FILES[typo].poster}${small() ? '-m' : ''}`
 const warmed = new Set<string>()
 
 /** Prefetch leve no hover do botão: só o poster (dezenas de KB). O 3D espera o clique. */
@@ -265,7 +268,7 @@ export function openPlan(o: PlanOpts) {
   Promise.all([import('./scene'), ready(root.querySelector<HTMLImageElement>('.pl__img')), opened])
     .then(([m]) => {
       if (closed) return
-      return m.createScene(canvas, `/plantas/${o.typo}.glb`, plan, spots, {
+      return m.createScene(canvas, FILES[o.typo].glb, plan, spots, {
         reduced,
         hour: Number(hour!.value),
         force: new URLSearchParams(location.search).get('gl') === '1',

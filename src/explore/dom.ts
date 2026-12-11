@@ -10,7 +10,7 @@ export function el<T extends HTMLElement = HTMLElement>(html: string): T {
 /** <picture> com AVIF e WebP (`base` sem extensão); arquivos que já têm extensão entram direto. */
 export function picture(base: string, alt: string, cls = ''): string {
   const a = alt ? `alt="${alt}"` : 'alt="" aria-hidden="true"'
-  if (/\.\w+$/.test(base)) return `<img class="${cls}" src="${base}" ${a} decoding="async" draggable="false" />`
+  if (/\.(avif|webp|jpe?g|png)$/.test(base)) return `<img class="${cls}" src="${base}" ${a} decoding="async" draggable="false" />`
   return `<picture><source srcset="${base}.avif" type="image/avif" /><img class="${cls}" src="${base}.webp" ${a} decoding="async" draggable="false" /></picture>`
 }
 

@@ -1,0 +1,14 @@
+{
+ "garden": {
+  "glb": "/plantas/garden.2fbbdc2c.glb",
+  "poster": "/plantas/garden.0dc38bf4"
+ },
+ "tipo": {
+  "glb": "/plantas/tipo.7c544103.glb",
+  "poster": "/plantas/tipo.263b7a72"
+ },
+ "cobertura": {
+  "glb": "/plantas/cobertura.46b005e3.glb",
+  "poster": "/plantas/cobertura.053cdd88"
+ }
+}

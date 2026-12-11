@@ -1,7 +1,7 @@
 {
  "clips": {
   "sala-terraco": {
-   "file": "/ambientes/v/sala-terraco",
+   "file": "/ambientes/v/sala-terraco.2510aa5c",
    "frames": 192,
    "fps": 24,
    "cut": null,
@@ -9,7 +9,7 @@
    "reverse": false
   },
   "terraco-sala": {
-   "file": "/ambientes/v/terraco-sala",
+   "file": "/ambientes/v/terraco-sala.cbe37c27",
    "frames": 192,
    "fps": 24,
    "cut": null,
@@ -17,7 +17,7 @@
    "reverse": true
   },
   "sala-cozinha": {
-   "file": "/ambientes/v/sala-cozinha",
+   "file": "/ambientes/v/sala-cozinha.e4a00afb",
    "frames": 147,
    "fps": 24,
    "cut": 3.5833,
@@ -25,7 +25,7 @@
    "reverse": false
   },
   "cozinha-sala": {
-   "file": "/ambientes/v/cozinha-sala",
+   "file": "/ambientes/v/cozinha-sala.53e9b110",
    "frames": 147,
    "fps": 24,
    "cut": 2.5417,
@@ -33,7 +33,7 @@
    "reverse": true
   },
   "suite-banho": {
-   "file": "/ambientes/v/suite-banho",
+   "file": "/ambientes/v/suite-banho.3b9c1e4b",
    "frames": 157,
    "fps": 24,
    "cut": 2.1667,
@@ -41,7 +41,7 @@
    "reverse": false
   },
   "banho-suite": {
-   "file": "/ambientes/v/banho-suite",
+   "file": "/ambientes/v/banho-suite.023dae8f",
    "frames": 157,
    "fps": 24,
    "cut": 4.375,
@@ -51,7 +51,7 @@
  },
  "photos": {
   "sala": {
-   "base": "/ambientes/sala",
+   "base": "/ambientes/sala.6fbb21cb",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -59,7 +59,7 @@
    }
   },
   "cozinha": {
-   "base": "/ambientes/cozinha",
+   "base": "/ambientes/cozinha.529429c6",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -67,7 +67,7 @@
    }
   },
   "suite": {
-   "base": "/ambientes/suite",
+   "base": "/ambientes/suite.60dd55f8",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -75,7 +75,7 @@
    }
   },
   "banho": {
-   "base": "/ambientes/banho",
+   "base": "/ambientes/banho.3b8ee214",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -83,7 +83,7 @@
    }
   },
   "terraco": {
-   "base": "/ambientes/terraco",
+   "base": "/ambientes/terraco.d9cfb5e6",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -93,7 +93,7 @@
  },
  "views": {
   "aerea": {
-   "base": "/vistas/aerea",
+   "base": "/vistas/aerea.7b0a1277",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -101,7 +101,7 @@
    }
   },
   "rua": {
-   "base": "/vistas/rua",
+   "base": "/vistas/rua.663998b9",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -111,7 +111,7 @@
  },
  "tower": {
   "day": {
-   "base": "/vistas/torre",
+   "base": "/vistas/torre.78e64a11",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -119,7 +119,7 @@
    }
   },
   "off": {
-   "base": "/vistas/torre-apagada",
+   "base": "/vistas/torre-apagada.41b5535e",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -127,7 +127,7 @@
    }
   },
   "on": {
-   "base": "/vistas/torre-noite",
+   "base": "/vistas/torre-noite.92c4ba7f",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -141,7 +141,7 @@
  },
  "floorviews": {
   "baixa": {
-   "base": "/vistas/andar-baixa",
+   "base": "/vistas/andar-baixa.781858a1",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -149,7 +149,7 @@
    }
   },
   "media": {
-   "base": "/vistas/andar-media",
+   "base": "/vistas/andar-media.ef3a023c",
    "w": {
     "l": 4080,
     "d": 2720,
@@ -157,7 +157,7 @@
    }
   },
   "alta": {
-   "base": "/vistas/andar-alta",
+   "base": "/vistas/andar-alta.d38fce2d",
    "w": {
     "l": 4080,
     "d": 2720,

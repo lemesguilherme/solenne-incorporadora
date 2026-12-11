@@ -9,6 +9,8 @@
 #   public/ambientes/v/<de>-<para>-<1080|720>.{mp4,webm}  passagens entre ambientes (H.264 e AV1), nos dois
 #                                                sentidos (a volta é o mesmo trecho codificado de trás para a
 #                                                frente: tocar um arquivo é mais liso que buscar para trás)
+# Todo arquivo publicado leva um hash do conteúdo no nome (torre.3fa9c1d2-l.avif): os manifests guardam o
+# nome com o hash, e as pastas são servidas com cache de 1 ano.
 #   src/ambientes.json                           mapa de tudo isso (séries, quadros, instante do corte)
 #
 # Por que vídeo e não sequência de quadros: aqui a passagem toca no tempo (não segue o scroll), então a
@@ -21,9 +23,12 @@
 #   sala_cozinha 86–102  a sala se dissolve na cozinha (limpo até o 85 e a partir do 103)
 #   suite_banho  52–58   a parede se desfaz numa porta (limpo até o 51 e a partir do 59)
 #   sala_terraco         sem fusão
-# Uso: python -X utf8 scripts/build_ambientes.py [--fotos] [--torre] [--videos] [--verify]
+# Uso: python -X utf8 scripts/build_ambientes.py [--fotos] [--torre] [--videos] [--verify] [--stamp]
+import glob
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -74,6 +79,35 @@ def save(path, bgr):
     return {e: round(os.path.getsize(f"{path}.{e}") / 1024) for e in ("avif", "webp")}
 
 
+IMG_SFX = [k + e for k in ("", "-l", "-m", "-p") for e in (".avif", ".webp")]
+CLIP_SFX = [f"-{s}.{e}" for s in ("1080", "720") for e in ("mp4", "webm")]
+STAMPED = re.compile(r"\.[0-9a-f]{8}$")
+
+
+def stamp(base, suffixes=IMG_SFX):
+    """Põe um hash do conteúdo no nome de um grupo de arquivos: public/vistas/torre{,-l,-m,-p}.{avif,webp}
+    vira torre.<hash>{…}. O hash é do conjunto, então qualquer arquivo que mude troca o nome de todos, e
+    o site pode servir a pasta com cache de 1 ano. Devolve a base nova; as versões antigas saem."""
+    files = [(s, base + s) for s in suffixes if os.path.exists(base + s)]
+    assert files, f"nada para carimbar em {base}"
+    h = hashlib.sha256()
+    for s, f in files:
+        h.update(s.encode())
+        h.update(open(f, "rb").read())
+    new = f"{base}.{h.hexdigest()[:8]}"
+    for old in glob.glob(glob.escape(base) + ".*"):
+        tail = old[len(base):]  # .<hash><sufixo>
+        if re.match(r"\.[0-9a-f]{8}(-|\.)", tail) and tail[9:] in suffixes:
+            os.remove(old)
+    for s, f in files:
+        os.replace(f, new + s)
+    return new
+
+
+def url(path):
+    return "/" + path.replace("\\", "/").split("/", 1)[1]  # public/vistas/x → /vistas/x
+
+
 def series(img, name, out):
     """As três séries de uma imagem de 2720 px: -l (4080, upscale com cache), base e -m (1920)."""
     big = B.upscale_still(img, f"amb-{name}")
@@ -83,7 +117,7 @@ def series(img, name, out):
         "m": save(os.path.join(out, name + "-m"), cv2.resize(img, (1920, 1080), interpolation=cv2.INTER_AREA)),
     }
     print(f"  {name}: " + " · ".join(f"{k} {v['avif']}/{v['webp']} KB" for k, v in kb.items()))
-    return {"base": f"/{out.split('/', 1)[1]}/{name}", "w": {"l": big.shape[1], "d": img.shape[1], "m": 1920}}
+    return {"base": url(stamp(os.path.join(out, name))), "w": {"l": big.shape[1], "d": img.shape[1], "m": 1920}}
 
 
 def lights_off(night):
@@ -134,12 +168,13 @@ def tower():
     k = w / 1280
     x0, pw = round(TOWER_TALL[0] * k), round(TOWER_TALL[1] * k)
     for key, name, img in (("day", "torre", day), ("off", "torre-apagada", off), ("on", "torre-noite", night)):
-        man[key] = series(img, name, OUT_V)
-        # em pé: a janela 4:5 centrada na torre, na escala da versão ampliada
+        # em pé: a janela 4:5 centrada na torre, na escala da versão ampliada (antes das séries, que fecham
+        # o grupo com o hash no nome)
         big = np.clip(B.upscale_still(img, f"amb-{name}") + 0.5, 0, 255).astype(np.uint8)
         kl = big.shape[1] / w
         kp = save(os.path.join(OUT_V, name + "-p"), big[:, round(x0 * kl):round((x0 + pw) * kl)])
         print(f"  {name} em pé: {kp['avif']}/{kp['webp']} KB")
+        man[key] = series(img, name, OUT_V)
     man["tall"] = {"x": TOWER_TALL[0], "w": TOWER_TALL[1]}
     print("vista de cada faixa de andares")
     views = {k: series(read(path), "andar-" + k, OUT_V) for k, path in FLOOR_VIEWS.items()}
@@ -190,7 +225,7 @@ def videos():
             c = None if cut is None else (cut if fwd else len(fr) - cut)
             mb = {f"{s}.{c2}": encode(fr, os.path.join(OUT_C, f"{name}-{s}.{c2}"), SIZES[s], c2) for s in SIZES for c2 in ("mp4", "webm")}
             # `cut`: instante (s) do primeiro quadro depois da emenda
-            clips[name] = {"file": f"/ambientes/v/{name}", "frames": len(fr), "fps": FPS, "cut": None if c is None else round(c / FPS, 4),
+            clips[name] = {"file": url(stamp(os.path.join(OUT_C, name), CLIP_SFX)), "frames": len(fr), "fps": FPS, "cut": None if c is None else round(c / FPS, 4),
                            "src": key, "reverse": not fwd}
             print(f"  {name}: {len(fr)} quadros" + (f", emenda no quadro {c}" if c else "") + " · " + " · ".join(f"{k} {v:.2f} MB" for k, v in mb.items()))
     return clips
@@ -244,6 +279,16 @@ def main():
         verify()
     only = [a for a in sys.argv[1:] if a in ("--fotos", "--videos")]
     man = json.load(open(MANIFEST, encoding="utf-8")) if os.path.exists(MANIFEST) else {}
+    if "--stamp" in sys.argv:  # só carimba o que já está publicado sem hash no nome (não refaz nada)
+        groups = [*man["photos"].values(), *man["views"].values(), *man["floorviews"].values(), *(man["tower"][k] for k in ("day", "off", "on"))]
+        for g in groups:
+            if not STAMPED.search(g["base"]):
+                g["base"] = url(stamp("public" + g["base"]))
+        for c in man["clips"].values():
+            if not STAMPED.search(c["file"]):
+                c["file"] = url(stamp("public" + c["file"], CLIP_SFX))
+        json.dump(man, open(MANIFEST, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        return print("nomes com hash: " + ", ".join(sorted(os.path.basename(x) for x in [g["base"] for g in groups] + [c["file"] for c in man["clips"].values()])))
     if (not only and "--torre" not in sys.argv) or "--fotos" in only:
         man.update(photos())
     man.pop("night", None)
