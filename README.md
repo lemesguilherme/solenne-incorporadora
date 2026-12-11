@@ -29,11 +29,13 @@ Marca fictícia; imagens ilustrativas. Projeto conceito por LemesCode.
 
 ### O filme
 
-Três vídeos (1080p, 24 fps) e quatro imagens-chave em 2720 px viram uma sequência de quadros WebP. Os
-quadros são desenhados num `<canvas>` fixo, e a posição do scroll escolhe qual quadro aparece. Entre dois
-quadros, o site mistura os vizinhos para o movimento ficar liso. Os quadros chegam em duas fases: um atlas
-de prévias e o começo do filme liberam o site; o resto carrega em segundo plano, sempre o mais próximo
-da posição atual primeiro.
+Três vídeos (1080p, 24 fps) e quatro imagens-chave em 2720 px viram uma sequência de quadros WebP (AVIF
+opcional, veja abaixo). Os quadros são desenhados num `<canvas>` fixo, e a posição do scroll escolhe qual quadro
+aparece. Entre dois quadros, o site mistura os vizinhos para o movimento ficar liso. Os quadros chegam em
+duas fases: um atlas de prévias e o começo do filme liberam o site; depois que a cortina abre, só uma
+janela à frente do scroll carrega, no sentido em que a pessoa rola e mais longe quanto mais rápido (com
+scroll rápido, 1 quadro a cada 2 ou 4). A prévia cobre o que ainda não chegou. Ninguém baixa o filme
+inteiro sem rolar por ele: quem abre e sai baixa uns 2 MB.
 
 ### Transições que escondem os defeitos do vídeo
 
@@ -69,7 +71,12 @@ Depois de composto, cada quadro passa por um upscale 2× com Real-ESRGAN e estab
 detalhe fino de cada quadro é misturado ao do anterior, compensado pelo movimento, para a textura não
 cintilar no scroll. O tom continua o do quadro composto. Da versão de 3840 px saem as séries de 1920
 (desktop), 2560 (telas em que o quadro passa de ~2100 px físicos, como um MacBook) e 1280 (celular
-deitado e carga inicial). Cada aparelho baixa só a sua.
+deitado e carga inicial). Cada aparelho baixa só a sua. As imagens de repouso passam pelo mesmo upscale, de
+2720 para 4080 px.
+
+As séries de 1920, 2560 e o recorte em pé podem sair também em AVIF (q65, ~28% menores que o WebP com a
+mesma fidelidade). O site só usa AVIF numa série quando `src/avif.json` diz que ela está completa, e só
+se o navegador decodifica; senão, WebP. Quem gera os AVIF e o manifesto é `scripts/build_avif.py`.
 
 ### Overlays presos à imagem
 
@@ -87,7 +94,8 @@ aparelho. As linhas animadas só se movem por translação.
 ### Celular
 
 Em pé, o celular baixa um recorte próprio de cada quadro (a janela de 720 × 1080 px da fonte, em
-1080 × 1620 vindos da versão ampliada), centrado no assunto. A pista de scroll fica 30% mais longa no toque. Ao soltar o dedo, o deslize tem
+1080 × 1620 vindos da versão ampliada), centrado no assunto. Nos repousos, o recorte vem da imagem-chave
+ampliada, em 1530 × 2295. A pista de scroll fica 30% mais longa no toque. Ao soltar o dedo, o deslize tem
 distância proporcional à velocidade e pousa no ponto de repouso à frente, quando ele está perto.
 
 ## Stack
@@ -115,6 +123,10 @@ em `REALESRGAN_DIR`, padrão `~/tools/realesrgan-ncnn-vulkan`) com o modelo que
 `python scripts/upscaler_model.py` prepara (requer torch e pnnx). O resultado fica em cache em
 `scripts/.cache/up`, e só os quadros que mudaram passam de novo pela GPU.
 
+Os AVIF saem depois, de forma separada e retomável, a partir desse cache:
+`python -X utf8 scripts/build_avif.py` (até 4 processos, nunca apaga os WebP, pula o que já está pronto e
+só no fim liga o AVIF em `src/avif.json`).
+
 ## Verificações
 
 | Comando | O que garante |
@@ -124,6 +136,7 @@ em `REALESRGAN_DIR`, padrão `~/tools/realesrgan-ncnn-vulkan`) com o modelo que
 | `node scripts/check_ui.mjs` | Toques reais no celular e só teclado no desktop: painel de andares, abas, pontos da sala, formulário até o sucesso |
 | `node scripts/perf.mjs --gpu [--mobile]` | Quadros por segundo rolando o filme inteiro (celular com CPU 4× mais lenta) |
 | `node scripts/preload_time.mjs [--mobile]` | Tempo até o site abrir na primeira visita, com rede emulada |
+| `node scripts/traffic.mjs [--mobile]` | MB baixados por tipo de visita (sai em 10 s, rola até a metade, até o fim, rápido) e quantas cabem em 100 GB |
 | `node scripts/touch_perf.mjs` | Passadas de dedo reais: fluidez, quantos capítulos cada passada atravessa e onde pousa |
 | `node scripts/audit_res.mjs` | Quanto a imagem é ampliada em cada capítulo e em cada tela |
 | `node scripts/shot_reduced.mjs` | Com `prefers-reduced-motion`, as seções estáticas e o seletor funcionando |
@@ -131,7 +144,7 @@ em `REALESRGAN_DIR`, padrão `~/tools/realesrgan-ncnn-vulkan`) com o modelo que
 | `node scripts/pranchas.mjs` | Pranchas de revisão de cada capítulo, com os quadros do meio das transições |
 | `npm run record` | Vídeos de apresentação em 16:9 e 9:16, a 60 fps |
 
-`check_ui`, `perf`, `preload_time`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
+`check_ui`, `perf`, `preload_time`, `traffic`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
 
 ### Trechos cortados do vídeo-fonte
 
