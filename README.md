@@ -121,7 +121,9 @@ escolher o andar, abrir a planta em 3D, entrar nos ambientes e ver como a luz do
   celular a ficha vira gaveta.
 - **Pontos de vista.** Aérea e Rua entram pelo óculo. Entardecer e Hora azul são a mesma tomada, em duas
   luzes: o script confere que as duas imagens coincidem (menos de meio pixel de diferença) e a troca é um
-  crossfade em dois tempos, primeiro o céu, depois as janelas.
+  crossfade em dois tempos, primeiro o céu, depois as janelas. As imagens da hora azul chegam sozinhas,
+  com o navegador ocioso, assim que a fachada termina de abrir (menos com economia de dados ou conexão
+  lenta): o clique troca na hora. Se o clique vier antes, o próprio chip mostra o carregamento.
 - **Planta em 3D.** As três tipologias são modeladas por script no Blender (`scripts/blender/`, sem
   interface): paredes em corte a 1,20 m, pisos e marcenaria com texturas assadas de até 1024 px, mobília
   numa coleção separada e um nó por ambiente, com nome e área. Saem daí o modelo (glTF com compressão
@@ -147,13 +149,16 @@ escolher o andar, abrir a planta em 3D, entrar nos ambientes e ver como a luz do
   a cobertura (15º ao 20º), com folga para arrastar em qualquer tela.
 - **Sem peso para quem não abre.** Nada disso é baixado antes do clique: a visita que só assiste ao filme
   baixa o mesmo que antes. Passar o mouse no botão adianta só o código da fachada.
+- **Cache de 1 ano.** Cada imagem, filme e modelo desta etapa leva um hash do conteúdo no nome
+  (`torre.3fa9c1d2-l.avif`), posto pelos próprios scripts de build, que gravam o nome nos manifests
+  (`src/ambientes.json`, `src/plantas.json`). As pastas são servidas como imutáveis, como o resto do site.
 - **Sem WebGL, com placa fraca ou com `prefers-reduced-motion`**, a planta fica no poster, os ambientes
   continuam acessíveis por botões, as trocas viram fades e nenhum vídeo é baixado.
 
 Para refazer os arquivos desta etapa (as fontes ficam em `assets/`, fora do repositório):
 
 ```bash
-python -X utf8 scripts/build_plans.py        # plantas: modelos, posters e src/plans.json (requer o Blender)
+python -X utf8 scripts/build_plans.py        # plantas: modelos, posters, src/plans.json e src/plantas.json (requer o Blender)
 python -X utf8 scripts/build_ambientes.py    # fotos, pontos de vista e percursos; --verify confere os vídeos
 python -X utf8 scripts/calibrate_floors.py   # faixas dos pavimentos (src/floors.json)
 ```
