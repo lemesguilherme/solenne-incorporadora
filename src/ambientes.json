@@ -1,0 +1,122 @@
+{
+ "clips": {
+  "sala-terraco": {
+   "file": "/ambientes/v/sala-terraco",
+   "frames": 192,
+   "fps": 24,
+   "cut": null,
+   "src": "sala-terraco",
+   "reverse": false
+  },
+  "terraco-sala": {
+   "file": "/ambientes/v/terraco-sala",
+   "frames": 192,
+   "fps": 24,
+   "cut": null,
+   "src": "sala-terraco",
+   "reverse": true
+  },
+  "sala-cozinha": {
+   "file": "/ambientes/v/sala-cozinha",
+   "frames": 147,
+   "fps": 24,
+   "cut": 3.5833,
+   "src": "sala-cozinha",
+   "reverse": false
+  },
+  "cozinha-sala": {
+   "file": "/ambientes/v/cozinha-sala",
+   "frames": 147,
+   "fps": 24,
+   "cut": 2.5417,
+   "src": "sala-cozinha",
+   "reverse": true
+  },
+  "suite-banho": {
+   "file": "/ambientes/v/suite-banho",
+   "frames": 157,
+   "fps": 24,
+   "cut": 2.1667,
+   "src": "suite-banho",
+   "reverse": false
+  },
+  "banho-suite": {
+   "file": "/ambientes/v/banho-suite",
+   "frames": 157,
+   "fps": 24,
+   "cut": 4.375,
+   "src": "suite-banho",
+   "reverse": true
+  }
+ },
+ "photos": {
+  "sala": {
+   "base": "/ambientes/sala",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "cozinha": {
+   "base": "/ambientes/cozinha",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "suite": {
+   "base": "/ambientes/suite",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "banho": {
+   "base": "/ambientes/banho",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "terraco": {
+   "base": "/ambientes/terraco",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  }
+ },
+ "views": {
+  "aerea": {
+   "base": "/vistas/aerea",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "rua": {
+   "base": "/vistas/rua",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  }
+ },
+ "night": {
+  "on": "/vistas/noite",
+  "off": "/vistas/noite-apagada",
+  "align": [
+   1.065,
+   1.0863,
+   64.0,
+   -63.96
+  ]
+ }
+}
