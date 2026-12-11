@@ -29,8 +29,8 @@ Marca fictícia; imagens ilustrativas. Projeto conceito por LemesCode.
 
 ### O filme
 
-Três vídeos (1080p, 24 fps) e quatro imagens-chave em 2720 px viram uma sequência de quadros WebP (AVIF
-opcional, veja abaixo). Os quadros são desenhados num `<canvas>` fixo, e a posição do scroll escolhe qual quadro
+Três vídeos (1080p, 24 fps) e quatro imagens-chave em 2720 px viram uma sequência de quadros AVIF (com
+WebP de reserva). Os quadros são desenhados num `<canvas>` fixo, e a posição do scroll escolhe qual quadro
 aparece. Entre dois quadros, o site mistura os vizinhos para o movimento ficar liso. Os quadros chegam em
 duas fases: um atlas de prévias e o começo do filme liberam o site; depois que a cortina abre, só uma
 janela à frente do scroll carrega, no sentido em que a pessoa rola e mais longe quanto mais rápido (com
@@ -74,7 +74,7 @@ cintilar no scroll. O tom continua o do quadro composto. Da versão de 3840 px s
 deitado e carga inicial). Cada aparelho baixa só a sua. As imagens de repouso passam pelo mesmo upscale, de
 2720 para 4080 px.
 
-As séries de 1920, 2560 e o recorte em pé podem sair também em AVIF (q65, ~28% menores que o WebP com a
+As séries de 1920, 2560 e o recorte em pé saem também em AVIF (q65, 22% a 28% menores que o WebP com a
 mesma fidelidade). O site só usa AVIF numa série quando `src/avif.json` diz que ela está completa, e só
 se o navegador decodifica; senão, WebP. Quem gera os AVIF e o manifesto é `scripts/build_avif.py`.
 
@@ -140,11 +140,12 @@ só no fim liga o AVIF em `src/avif.json`).
 | `node scripts/touch_perf.mjs` | Passadas de dedo reais: fluidez, quantos capítulos cada passada atravessa e onde pousa |
 | `node scripts/audit_res.mjs` | Quanto a imagem é ampliada em cada capítulo e em cada tela |
 | `node scripts/shot_reduced.mjs` | Com `prefers-reduced-motion`, as seções estáticas e o seletor funcionando |
-| `node scripts/check_prod.mjs <url> [--mobile]` | Produção: nenhum erro de console, nenhuma resposta 4xx/5xx, cache de 1 ano nos estáticos |
+| `node scripts/check_prod.mjs <url> [--mobile \| --dpr2]` | Produção: nenhum erro de console, nenhuma resposta 4xx/5xx, cache de 1 ano nos estáticos e, parada depois do preloader, só o começo do filme baixado |
+| `node scripts/check_fallback.mjs [--mobile]` | Sem AVIF (simulado), o site pede só WebP e desenha tudo; com AVIF, pede AVIF nas séries ligadas |
 | `node scripts/pranchas.mjs` | Pranchas de revisão de cada capítulo, com os quadros do meio das transições |
 | `npm run record` | Vídeos de apresentação em 16:9 e 9:16, a 60 fps |
 
-`check_ui`, `perf`, `preload_time`, `traffic`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
+`check_ui`, `check_fallback`, `perf`, `preload_time`, `traffic`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
 
 ### Trechos cortados do vídeo-fonte
 

@@ -1,5 +1,5 @@
 {
- "frames": false,
- "frames-l": false,
- "frames-mp": false
+ "frames": true,
+ "frames-l": true,
+ "frames-mp": true
 }
