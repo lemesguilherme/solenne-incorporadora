@@ -23,6 +23,7 @@ Marca fictícia; imagens ilustrativas. Projeto conceito por LemesCode.
 - **Rápido**: 59 fps no desktop (1920 × 1080) e 50 fps num celular simulado com CPU 4× mais lenta. O site abre em 2 a 3 s na primeira visita.
 - **Acessível**: contraste AA medido em todo texto, a cada 10 vh do scroll (pior caso 4,7:1). O painel de andares, as abas e os pontos funcionam pelo teclado. Com `prefers-reduced-motion`, o filme vira seções estáticas, e o seletor e o formulário continuam funcionando.
 - **Verificado por scripts**: nenhum quadro defeituoso aparece na tela, as interações são testadas por toque e por teclado, e a produção é conferida (zero erros, cache de 1 ano nos arquivos estáticos).
+- **Do filme ao apartamento**: "Escolha seu andar" abre a fachada interativa, a planta em 3D com a luz do dia de São Paulo, os ambientes com percursos filmados e a vista de cada altura. Nada disso pesa na visita de quem só assiste ao filme.
 - **Formulário de visita completo**, só para demonstração: validação campo a campo, máscara de WhatsApp, estados de envio e sucesso, e nada sai da página.
 
 ## Como funciona
@@ -98,11 +99,69 @@ Em pé, o celular baixa um recorte próprio de cada quadro (a janela de 720 × 1
 ampliada, em 1530 × 2295. A pista de scroll fica 30% mais longa no toque. Ao soltar o dedo, o deslize tem
 distância proporcional à velocidade e pousa no ponto de repouso à frente, quando ele está perto.
 
+## Etapa 2: andares, planta 3D e ambientes
+
+No capítulo de Pavimentos, o botão **Escolha seu andar** abre a fachada como uma experiência à parte:
+escolher o andar, abrir a planta em 3D, entrar nos ambientes e ver como a luz do dia passa por eles.
+
+![O mergulho: da fachada ao andar, à planta em 3D e ao ambiente](docs/mergulho.gif)
+
+| Ficha do andar | Planta em 3D |
+| --- | --- |
+| ![A fachada com o andar aceso, o trilho de andares e a ficha](docs/andar.webp) | ![Planta da cobertura duplex em corte, com os dois pavimentos](docs/planta-cobertura.webp) |
+
+- **Fachada interativa.** A imagem é a mesma do repouso do filme, no mesmo enquadramento. As faixas de
+  cada pavimento vêm de `src/floors.json`, medido pelas lajes da própria imagem
+  (`scripts/calibrate_floors.py`): o passo entre lajes é ajustado em conjunto, de modo que uma jardineira ou
+  uma luz isolada não desloca a medida. As faixas são desenhadas num SVG com o sistema de coordenadas do
+  quadro, dentro do mesmo retângulo da imagem, e por isso acompanham a torre em qualquer tela. O trilho de
+  andares é um controle deslizante (setas, Home/End, Page Up/Down; Enter abre a planta) e cada troca é
+  anunciada. No celular a ficha vira gaveta, e a fachada sobe para a faixa não ficar atrás dela.
+- **Pontos de vista.** Aérea e Rua entram pelo óculo. Entardecer e Hora azul são a mesma torre: a imagem
+  noturna foi alinhada à do entardecer (escala, posição e um ajuste fino vertical pelas lajes), e a troca
+  acontece em dois tempos, primeiro o céu, depois as janelas.
+- **Planta em 3D.** As três tipologias são modeladas por script no Blender (`scripts/blender/`, sem
+  interface): paredes em corte a 1,20 m, pisos e marcenaria com texturas assadas de até 1024 px, mobília
+  numa coleção separada e um nó por ambiente, com nome e área. Saem daí o modelo (glTF com compressão
+  meshopt e texturas WebP, de 0,4 a 0,65 MB por tipologia) e o poster, renderizado no Cycles. No site, o
+  Three.js é importado só depois do clique em "Explorar planta": a faixa do andar se abre até a tela cheia
+  (a mesma transição do filme), o poster aparece na hora e a cena entra por cima quando está pronta. A
+  câmera tem limites de órbita e de aproximação, a mobília pode ser retirada e a cobertura mostra os dois
+  pavimentos, juntos ou um de cada vez. Parada, a cena não redesenha.
+- **Luz do dia.** O controle vai das 6h às 19h. A posição do sol é calculada para São Paulo (latitude
+  −23,55°) em 21 de dezembro, com declinação e equação do tempo; a cor da luz vai do âmbar ao branco quente
+  e, com o sol no horizonte, à hora azul, quando os interiores acendem.
+- **Ambientes.** Os pontos da planta abrem a foto do ambiente em tela cheia, com abas e um minimapa. Entre
+  sala e terraço, sala e cozinha, suíte e banho, a troca toca o percurso filmado; nos outros pares, o óculo.
+  Os percursos são vídeo (H.264 e AV1, 1080p e 720p) e não sequência de quadros: a compressão entre quadros
+  entrega cada percurso em 2 a 3 MB, contra cerca de 10 MB em imagens. A volta é um arquivo próprio, com o
+  mesmo filme invertido. Dois percursos tinham um trecho com imagem sobreposta: o trecho foi cortado e, no
+  instante da emenda, um montante cruza a tela inteira.
+- **Vista do andar.** Um panorama arrastável (mouse, dedo ou setas) com a vista aproximada daquela altura,
+  recortada de quadros do próprio filme.
+- **Sem peso para quem não abre.** Nada disso é baixado antes do clique: a visita que só assiste ao filme
+  baixa o mesmo que antes. Passar o mouse no botão adianta só o código da fachada.
+- **Sem WebGL, com placa fraca ou com `prefers-reduced-motion`**, a planta fica no poster, os ambientes
+  continuam acessíveis por botões, as trocas viram fades e nenhum vídeo é baixado.
+
+Para refazer os arquivos desta etapa (as fontes ficam em `assets/`, fora do repositório):
+
+```bash
+python -X utf8 scripts/build_plans.py        # plantas: modelos, posters e src/plans.json (requer o Blender)
+python -X utf8 scripts/build_ambientes.py    # fotos, pontos de vista e percursos; --verify confere os vídeos
+python -X utf8 scripts/calibrate_floors.py   # faixas dos pavimentos (src/floors.json)
+```
+
+O Blender é localizado pela variável `BLENDER`, pelo `PATH` ou pelo caminho padrão de instalação. O poster
+usa a GPU (OptiX, depois CUDA) quando há uma, e a CPU quando não há; o resultado é o mesmo, só mais lento.
+Os `.blend`, as texturas assadas e os renders ficam em `scripts/.cache/blender`, fora do repositório.
+
 ## Stack
 
 - Vite + TypeScript, sem framework
 - GSAP (ScrollTrigger, SplitText) e Lenis
 - Sequência de quadros WebP num `<canvas>`
+- Three.js, carregado sob demanda, para a planta em 3D; modelos feitos no Blender por scripts em Python
 - Pipeline de imagem em Python (OpenCV, NumPy) e ffmpeg
 - Fontes auto-hospedadas (OFL): Bodoni Moda e Instrument Sans
 - Verificações com Playwright; publicação na Vercel
@@ -131,17 +190,18 @@ só no fim liga o AVIF em `src/avif.json`).
 
 | Comando | O que garante |
 | --- | --- |
-| `node scripts/check_ghosts.mjs` | Nenhum quadro com imagem sobreposta aparece, em todo o scroll, no desktop e no celular; nenhuma mistura atravessa um corte. Com `--url=`, testa a produção |
-| `node scripts/check_contrast.mjs` | Contraste AA de todo texto visível (menu, painel de andares, textos sobre o filme, fichas), a cada 10 vh |
-| `node scripts/check_ui.mjs` | Toques reais no celular e só teclado no desktop: painel de andares, abas, pontos da sala, formulário até o sucesso |
+| `node scripts/check_ghosts.mjs` | Nenhum quadro com imagem sobreposta aparece, em todo o scroll, no desktop e no celular; nenhuma mistura atravessa um corte; os percursos dos ambientes são conferidos quadro a quadro contra a fonte, e a emenda de cada um acontece com a tela coberta. Com `--url=`, testa a produção |
+| `node scripts/check_contrast.mjs [--gl]` | Contraste AA de todo texto visível (menu, painel de andares, textos sobre o filme, fichas), a cada 10 vh, e em cada estado da Etapa 2 (`--gl` inclui a planta em 3D, de dia e na hora azul) |
+| `node scripts/check_ui.mjs` | Toques reais no celular e só teclado no desktop: painel de andares, abas, pontos da sala, formulário até o sucesso. Etapa 2: andares, ficha, pontos de vista, vista do andar, planta (3D e poster), mobília, luz do dia, ambientes, voltar e Esc, também com movimento reduzido |
 | `node scripts/perf.mjs --gpu [--mobile]` | Quadros por segundo rolando o filme inteiro (celular com CPU 4× mais lenta) |
 | `node scripts/preload_time.mjs [--mobile]` | Tempo até o site abrir na primeira visita, com rede emulada |
-| `node scripts/traffic.mjs [--mobile]` | MB baixados por tipo de visita (sai em 10 s, rola até a metade, até o fim, rápido) e quantas cabem em 100 GB |
+| `node scripts/traffic.mjs [--mobile]` | MB baixados por tipo de visita (sai em 10 s, rola até a metade, até o fim, rápido) e quantas cabem em 100 GB; `--only=e` mede a visita que abre a planta e três ambientes |
 | `node scripts/touch_perf.mjs` | Passadas de dedo reais: fluidez, quantos capítulos cada passada atravessa e onde pousa |
 | `node scripts/audit_res.mjs` | Quanto a imagem é ampliada em cada capítulo e em cada tela |
 | `node scripts/shot_reduced.mjs` | Com `prefers-reduced-motion`, as seções estáticas e o seletor funcionando |
 | `node scripts/check_prod.mjs <url> [--mobile \| --dpr2]` | Produção: nenhum erro de console, nenhuma resposta 4xx/5xx, cache de 1 ano nos estáticos e, parada depois do preloader, só o começo do filme baixado |
 | `node scripts/check_fallback.mjs [--mobile]` | Sem AVIF (simulado), o site pede só WebP e desenha tudo; com AVIF, pede AVIF nas séries ligadas |
+| `node scripts/shots_explore.mjs` | Capturas de cada estado da Etapa 2, no desktop e no celular |
 | `node scripts/pranchas.mjs` | Pranchas de revisão de cada capítulo, com os quadros do meio das transições |
 | `npm run record` | Vídeos de apresentação em 16:9 e 9:16, a 60 fps |
 
@@ -155,6 +215,8 @@ só no fim liga o AVIF em `src/avif.json`).
 | Cena 2 | 31–43 | a torre se dissolvendo numa cobertura de outro desenho | o pavimento se abre |
 | Cena 2 | 106–117 | um vaso do terraço sobre a oliveira | o montante |
 | Cena 3 | 50–63 | a sala sobreposta à escada | o óculo |
+| Sala → cozinha | 86–102 | a sala sobreposta à cozinha | o montante |
+| Suíte → banho | 52–58 | a parede do banho se desfazendo | o montante |
 
 ## Da mesma série
 
