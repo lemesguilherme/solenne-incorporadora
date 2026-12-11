@@ -293,6 +293,7 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
       v3.set(lv.position.x + (x0 + x1) / 2, lv.position.y + 1.25, lv.position.z - (y0 + y1) / 2).project(camera)
       const on = lv.visible && v3.z < 1
       s.el.style.visibility = on ? 'visible' : 'hidden'
+      s.el.classList.toggle('is-left', v3.x > 0.15) // na metade direita da tela o nome abre para a esquerda
       if (on) s.el.style.transform = `translate3d(${((v3.x + 1) / 2) * w}px, ${((1 - v3.y) / 2) * h}px, 0)`
     }
   }

@@ -135,7 +135,14 @@ export function openPlan(o: PlanOpts) {
     ? spotsData.map(({ room, level }) => {
         const a = AMBS.find((x) => x.key === room.name)!
         const b = el<HTMLButtonElement>(`<button type="button" class="pspot" tabindex="-1" aria-hidden="true"><i></i><span>${a.label}</span></button>`)
-        b.addEventListener('click', () => openAmb(a.key, root.querySelector<HTMLElement>(`[data-amb="${a.key}"]`)!))
+        // no celular o ponto vem sem o nome: o primeiro toque mostra o nome, o segundo abre o ambiente
+        b.addEventListener('click', () => {
+          if (small() && !b.classList.contains('is-named')) {
+            spotsEl.querySelectorAll('.is-named').forEach((x) => x.classList.remove('is-named'))
+            return b.classList.add('is-named')
+          }
+          openAmb(a.key, root.querySelector<HTMLElement>(`[data-amb="${a.key}"]`)!)
+        })
         spotsEl.appendChild(b)
         return { el: b, room, level }
       })
@@ -194,6 +201,7 @@ export function openPlan(o: PlanOpts) {
   // ---- nome e área sob o cursor (no toque: um toque sem arrastar)
   const canvas = root.querySelector<HTMLCanvasElement>('.pl__canvas')
   if (canvas) {
+    canvas.addEventListener('pointerdown', () => spotsEl.querySelectorAll('.is-named').forEach((x) => x.classList.remove('is-named')))
     let down: { x: number; y: number } | null = null
     const show = (x: number, y: number) => {
       const r = api?.roomAt(x, y)

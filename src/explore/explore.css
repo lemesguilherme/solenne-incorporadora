@@ -1096,8 +1096,31 @@
     justify-items: start;
     margin-top: 8px;
   }
+  /* o nome do ambiente aparece no primeiro toque, ao lado do ponto (do lado que tem espaço) */
   .pspot span {
-    display: none;
+    position: absolute;
+    top: 50%;
+    left: 34px;
+    margin: 0;
+    transform: translateY(-50%);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.18s, visibility 0s 0.18s;
+  }
+  .pspot.is-left span {
+    left: auto;
+    right: 34px;
+  }
+  .pspot.is-named {
+    z-index: 1;
+  }
+  .pspot.is-named span {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.18s;
+  }
+  .pspot.is-named i {
+    transform: scale(1.18);
   }
 
   .rm__top {
