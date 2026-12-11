@@ -106,6 +106,7 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
   controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }
 
   let dirty = true
+  let hour = opts.hour
   let moved = false
   let framed = false
   let mode: LevelMode = 'all'
@@ -127,6 +128,27 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
   const probe = new THREE.PerspectiveCamera()
   const corner = new THREE.Vector3()
   const ndc = { x: 0, y: 0 } // centro da maquete projetada, em coordenadas normalizadas
+  // O que precisa caber: os cantos de cada nível visível e a sombra que eles lançam no chão (os cantos de
+  // cima levados até o chão na direção do sol; com o sol rasante a sombra é longa e quase some, então a
+  // conta para em 18° de altura).
+  const pts: THREE.Vector3[] = []
+  const lbox = new THREE.Box3()
+  const collect = () => {
+    pts.length = 0
+    const s = sunAt(hour)
+    const el = Math.max(s.el, 18) * (Math.PI / 180)
+    const az = s.az * (Math.PI / 180)
+    const toSun = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el))
+    for (const l of levels) {
+      if (!l.visible) continue
+      lbox.setFromObject(l)
+      for (let i = 0; i < 8; i++) {
+        const p = new THREE.Vector3(i & 1 ? lbox.max.x : lbox.min.x, i & 2 ? lbox.max.y : lbox.min.y, i & 4 ? lbox.max.z : lbox.min.z)
+        pts.push(p)
+        if (i & 2) pts.push(p.clone().addScaledVector(toSun, -(p.y - ground.position.y) / toSun.y))
+      }
+    }
+  }
   const extent = (target: THREE.Vector3, dir: THREE.Vector3, d: number) => {
     probe.fov = camera.fov
     probe.aspect = camera.aspect
@@ -137,8 +159,8 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
     probe.lookAt(target)
     probe.updateMatrixWorld(true)
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
-    for (let i = 0; i < 8; i++) {
-      corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(probe)
+    for (const p of pts) {
+      corner.copy(p).project(probe)
       x0 = Math.min(x0, corner.x)
       x1 = Math.max(x1, corner.x)
       y0 = Math.min(y0, corner.y)
@@ -147,6 +169,7 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
     return { w: (x1 - x0) / 2, h: (y1 - y0) / 2, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }
   }
   const fitDistance = (target: THREE.Vector3, dir: THREE.Vector3) => {
+    collect()
     const a = opts.area()
     const w = canvas.clientWidth || innerWidth
     const h = canvas.clientHeight || innerHeight
@@ -207,7 +230,6 @@ export async function createScene(canvas: HTMLCanvasElement, url: string, plan: 
     sun.target.position.copy(center)
   }
 
-  let hour = opts.hour
   const applyLight = () => {
     const s = sunAt(hour)
     const l = lightAt(s.el)

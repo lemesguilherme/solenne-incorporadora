@@ -222,7 +222,7 @@ export function openPlan(o: PlanOpts) {
     const notes = q('.pl__notes') // no desktop fica sob o botão de voltar; no celular, sob o título
     const y0 = top.offsetTop + Math.max(head.offsetTop + head.offsetHeight, notes.offsetTop + notes.offsetHeight) + 8
     const y1 = q('.pl__bar').offsetTop - 12
-    const x = small() ? 10 : Math.round(innerWidth * 0.04)
+    const x = small() ? 16 : Math.round(innerWidth * 0.04)
     return { x0: x, y0, x1: innerWidth - x, y1: Math.max(y1, y0 + 140) }
   }
   const fitBar = () => {
