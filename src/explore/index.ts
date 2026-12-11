@@ -115,7 +115,8 @@ export function openExplore(opts: ExploreOpts = {}) {
       nightOff = imgs.querySelector<HTMLImageElement>('.is-off')!
       nightOn = imgs.querySelector<HTMLImageElement>('.is-on')!
     }
-    return Promise.all([ready(nightOff), ready(nightOn)])
+    // espera a decodificação (com folga para rede lenta): a troca dispara assim que as duas chegam
+    return Promise.all([ready(nightOff, 30000), ready(nightOn, 30000)])
   }
 
   // ---- faixas
@@ -303,10 +304,18 @@ export function openExplore(opts: ExploreOpts = {}) {
       r.tabIndex = on ? 0 : -1
     })
     root.dataset.loading = '1'
+    // se a imagem ainda está chegando, o próprio chip mostra o carregamento (só depois de um instante:
+    // com a imagem já em cache nada pisca)
+    const chip = radios.find((r) => r.dataset.view === v)!
+    const wait = setTimeout(() => ((chip.dataset.busy = '1'), chip.setAttribute('aria-busy', 'true')), 140)
     if (v === 'noite') await loadNight()
     const incoming = layerOf(v)
-    if (!isFront(v)) await ready(incoming.querySelector('img'))
+    if (!isFront(v)) await ready(incoming.querySelector('img'), 30000)
+    clearTimeout(wait)
+    delete chip.dataset.busy
+    chip.removeAttribute('aria-busy')
     delete root.dataset.loading
+    if (!active) return
     view = v
     root.dataset.view = v
     announce(live, `Ponto de vista: ${VIEWS.find((x) => x.key === v)!.label}.`)
@@ -378,6 +387,12 @@ export function openExplore(opts: ExploreOpts = {}) {
   gsap.fromTo(root, { opacity: 0 }, { opacity: 1, duration: reduced ? 0.15 : 0.5, ease: 'power1.out' })
   if (!reduced) gsap.from(root.querySelectorAll('.ex__top > div, .ex__card, .ex__rail, .ex__views'), { y: 14, opacity: 0, duration: 0.6, ease: 'power2.out', stagger: 0.06, delay: 0.12, clearProps: 'transform,opacity' })
   requestAnimationFrame(() => place())
+  // Hora azul sem espera: com a fachada aberta e o navegador ocioso, as duas imagens da noite (janelas
+  // apagadas e acesas) já vêm na série desta tela. Com economia de dados ou conexão lenta, só no clique.
+  const conn = (navigator as any).connection
+  const frugal = !!conn && (conn.saveData || /^(slow-2g|2g|3g)$/.test(conn.effectiveType ?? ''))
+  const idle: (f: () => void, o?: { timeout: number }) => void = (window as any).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200))
+  if (!frugal) gsap.delayedCall(reduced ? 0.2 : 0.8, () => active && idle(() => active && void loadNight(), { timeout: 2500 }))
   if (new URLSearchParams(location.search).has('perf')) (window as any).__ex = { select, setView, get floor() { return floor }, get view() { return view }, bandBox }
 }
 
