@@ -1,5 +1,5 @@
 // Os quadros com fantasma da fonte (maquete e torre sobrepostas etc.) nunca podem aparecer na tela.
-// 1) Arquivos: nenhum quadro publicado (public/frames*, stills) vem de um trecho com fantasma.
+// 1) Arquivos: nenhum quadro publicado (public/frames*, .webp e .avif, stills) vem de um trecho com fantasma.
 // 2) Tela: percorre o filme inteiro no scroll (modo gravação, posição determinística, com a mistura
 //    de vizinhos sempre ligada, que é o pior caso), no desktop e no celular em pé, e confere a cada
 //    passo tudo o que o canvas desenhou: o quadro, o vizinho misturado, a imagem de repouso e o quadro
@@ -38,7 +38,7 @@ const fail = (msg) => {
 console.log('Trechos com fantasma:', JSON.stringify(GHOSTS))
 console.log('1) Arquivos publicados')
 for (const dir of ['frames', 'frames-l', 'frames-m', 'frames-mp']) {
-  const files = readdirSync(`public/${dir}`).filter((f) => f.endsWith('.webp'))
+  const files = readdirSync(`public/${dir}`).filter((f) => /\.(webp|avif)$/.test(f))
   for (const f of files) {
     const i = parseInt(f, 10)
     if (!src[i]) fail(`${dir}/${f} não está no mapa`)

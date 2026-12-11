@@ -7,6 +7,7 @@
 // um quadro próximo enquanto o certo não chegou, nem a prévia. Misturar através de um corte criaria
 // justamente o fantasma que o corte tirou.
 import gen from './generated.json'
+import avifManifest from './avif.json'
 
 export const FRAME_W = 1280 // unidades lógicas do quadro (os arquivos têm 1920, 1280 ou recortes)
 export const FRAME_H = 720
@@ -39,7 +40,20 @@ const EDGE_FEATHER = 160
 const pad = (i: number) => String(i).padStart(4, '0')
 // Séries de quadros: 1280 (celular deitado, tablet e a carga inicial), 1920 (desktop) e 2560 (telas
 // em que o quadro ocupa mais de ~2100 px físicos: DPR 2 ou monitores grandes)
-const src = (i: number, dir: string) => `/${dir}/${pad(i)}.webp`
+// AVIF (~28% menor que o WebP com a mesma fidelidade): só nas séries que src/avif.json marca como
+// completas (quem escreve é scripts/build_avif.py, no fim) e só se o navegador decodifica; senão, WebP
+const AVIF_DIRS = new Set(Object.entries(avifManifest).filter(([, done]) => done).map(([dir]) => dir))
+const AVIF_1PX =
+  'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAK21kYXQSAAoIGAAGiAhoNCAyFRlHh4Yhh5555oAAAJBAyRxgi+oLBw=='
+const avifOk = new Promise<boolean>((res) => {
+  if (!AVIF_DIRS.size) return res(false)
+  const img = new Image()
+  img.onload = () => res(img.naturalWidth > 0)
+  img.onerror = () => res(false)
+  img.src = AVIF_1PX
+})
+let avif = false
+const src = (i: number, dir: string) => `/${dir}/${pad(i)}.${avif && AVIF_DIRS.has(dir) ? 'avif' : 'webp'}`
 const LARGE_PX = 2100
 // Janela de carga (em quadros do filme): WIN_BASE à frente parado ou devagar, mais WIN_LOOK_S segundos
 // de filme na velocidade atual, até WIN_MAX; WIN_BEHIND para trás (quem volta um pouco); WIN_NEAR em
@@ -269,7 +283,7 @@ export class Film {
         img.src = !this.portrait ? s.file : this.stills[t.still].full ? s.l.file : s.portrait.file
       } else {
         crop = t.tier === Tier.Full && this.portrait
-        img.src = crop ? `${PT.dir}/${pad(t.i)}.webp` : src(t.i, t.tier === Tier.Full ? fullDir : 'frames-m')
+        img.src = crop ? src(t.i, PT.dir.slice(1)) : src(t.i, t.tier === Tier.Full ? fullDir : 'frames-m')
       }
       const finish = () => {
         if (img.naturalWidth > 0) {
@@ -297,7 +311,11 @@ export class Film {
       }
       img.decode().then(finish, finish)
     }
-    pump()
+    // começa depois do teste de AVIF (um data URI de 1 px: alguns ms)
+    avifOk.then((ok) => {
+      avif = ok
+      pump()
+    })
     return { ready, all }
   }
 
