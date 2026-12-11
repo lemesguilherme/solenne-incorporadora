@@ -25,7 +25,8 @@ if (mobile) {
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
 }
-await page.goto('http://localhost:4322/?perf')
+const dprArg = process.argv.find((a) => a.startsWith('--dpr='))
+await page.goto(`http://localhost:4322/?perf${dprArg ? '&dpr=' + dprArg.slice(6) : ''}`)
 await page.waitForFunction(() => !document.body.classList.contains('is-loading'), null, { timeout: 60000 })
 await page.waitForTimeout(1500)
 

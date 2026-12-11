@@ -50,6 +50,12 @@ const WIN_MAX = 120
 const WIN_BEHIND = 6
 const WIN_NEAR = 6
 const PARALLEL = 10
+// Densidade do canvas: até MOVE_DPR em movimento; parado num repouso (a imagem-chave na tela, que tem
+// resolução para isso), até REST_DPR. ?dpr=N fixa a densidade (só para medir).
+const FIXED_DPR = Number(new URLSearchParams(location.search).get('dpr')) || 0
+const MOVE_DPR = FIXED_DPR || 2
+const REST_DPR = FIXED_DPR || 3
+const REST_HOLD_MS = 250 // parado há tanto tempo antes de subir a densidade
 // Celular em pé: a janela de 720 × 1080 px da fonte (em 1080 × 1620, vinda da versão ampliada 2×), com
 // o centro seguindo o assunto quadro a quadro (scripts/build_frames.py). Desenhada na mesma sub-área do
 // quadro lógico de onde saiu.
@@ -117,6 +123,8 @@ export class Film {
   private moved = false // já saiu do primeiro quadro (a janela só anda depois da primeira rolagem)
   private pumpF = 1
   private pump = () => {}
+  private sharp = false // canvas na densidade de repouso
+  private changedAt = 0
 
   constructor(canvas: HTMLCanvasElement, opts: { mobile: boolean }) {
     this.canvas = canvas
@@ -127,7 +135,7 @@ export class Film {
   }
 
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2)
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.sharp ? REST_DPR : MOVE_DPR)
     this.w = window.innerWidth
     this.h = window.innerHeight
     this.canvas.width = Math.round(this.w * this.dpr)
@@ -392,6 +400,16 @@ export class Film {
     const wp = this.wipe
     const wc = wp.cam
     const key = `${this.frame.toFixed(3)}|${c.zoom}|${c.fx}|${c.fy}|${c.sx}|${c.sy}|${c.bg}|${c.clamp}|${c.free}|${wp.top}|${wp.p.toFixed(4)}|${wc ? `${wc.zoom}|${wc.fx}|${wc.fy}|${wc.sx}|${wc.sy}` : ''}|${c.edge ?? ''}|${this.mask ? this.mask.top + this.mask.key : ''}`
+    // densidade: sobe com a imagem parada num repouso (nada mudou no canvas há REST_HOLD_MS: nem o
+    // quadro, nem câmera, cortina ou máscara) e volta na primeira mudança. Trocar o tamanho do canvas
+    // realoca e redesenha uma vez; o redesenho da troca não conta como mudança.
+    if (key !== this.last) this.changedAt = now
+    const sharp =
+      !this.hq && now - this.changedAt > REST_HOLD_MS && this.stills.some((s) => s.img && Math.abs(this.frame - s.frame) < 0.01)
+    if (sharp !== this.sharp && REST_DPR !== MOVE_DPR && (window.devicePixelRatio || 1) > MOVE_DPR) {
+      this.sharp = sharp
+      this.resize()
+    }
     if (!this.dirty && key === this.last) return
     this.last = key
     this.dirty = false
