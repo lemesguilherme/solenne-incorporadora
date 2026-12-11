@@ -1,84 +1,89 @@
-# Faixas dos pavimentos na fachada (keyframe 02, o repouso do capítulo "Pavimentos").
-# Mede no repouso de 2720 px a borda de cada laje (linhas claras horizontais na coluna da torre) e grava
-# src/floors.json: as faixas em unidades lógicas do quadro (1280 × 720, as que src/film.ts projeta na tela
-# com o cover e a câmera atuais) e, para conferência, em px de cada série publicada (frames, frames-l,
-# frames-m, frames-mp, stills e as vistas noturnas alinhadas), com o recorte horizontal das séries em pé.
-# Só entram os pavimentos inteiros no quadro (do 9º ao 24º); os de baixo ficam "abaixo do quadro".
+# Faixas dos pavimentos na fachada de "Escolha seu andar" (public/vistas/torre.*, a torre inteira).
+# Mede as lajes na própria imagem e grava src/floors.json: a faixa de cada pavimento em px do quadro
+# lógico (1280 × 720) e em px de cada série publicada (base, -l, -m e o recorte em pé, -p).
+#
+# Contagem (conferida na prancha de --debug): acima do térreo de acesso a torre tem 20 pavimentos.
+#   1º        o andar do jardim, sobre o embasamento
+#   2º a 18º  17 andares tipo, entre 18 lajes de passo regular
+#   19º e 20º a cobertura: o volume de vidro, em dois níveis (o de baixo abre para o terraço da piscina)
+# As 18 lajes dos andares tipo são periódicas: ajusta-se y(i) = a + b·i + c·i² a todas juntas, maximizando
+# o brilho somado nas linhas previstas, de modo que uma jardineira ou uma luz isolada não puxa a medida.
+# As três linhas fora da série (topo e meio do volume de vidro, laje do jardim) são o pico mais próximo.
 # Uso: python -X utf8 scripts/calibrate_floors.py [--debug]   (--debug grava out/floors_debug.jpg)
 import json
-import os
 import sys
 
 import cv2
 import numpy as np
 
-GEN = json.load(open("src/generated.json", encoding="utf-8"))
-KF = next(s for s in GEN["stills"] if s["name"] == "kf02")
+SRC = "public/vistas/torre.webp"
+AMB = json.load(open("src/ambientes.json", encoding="utf-8"))
 LW, LH = 1280, 720
-TOWER = (577, 908)  # bordas das lajes, em x lógico
-ROOF, TOP22, PITCH = 46, 173, 36.5  # estimativa inicial: topo da cobertura, laje do 23º e passo dos andares
+TOWER = (515, 767)  # bordas das lajes, em x lógico
+FLOORS = 20
+SLAB18, PITCH = 153.0, 26.6  # palpite: topo do 18º (a laje sob o terraço) e passo entre lajes, em y lógico
+EXTRA = {"top": 81.0, "mid": 120.5, "garden": 638.0}  # palpites das linhas fora da série
 
 
 def main():
-    img = cv2.imread("public" + KF["file"])
+    img = cv2.imread(SRC)
     k = img.shape[1] / LW
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    # as lajes são faixas claras: realce de linhas horizontais claras na coluna central da torre
-    x0, x1 = int((TOWER[0] + 60) * k), int((TOWER[1] - 60) * k)
-    prof = cv2.GaussianBlur(g[:, x0:x1].mean(1).reshape(-1, 1), (0, 0), 1.5 * k / 2).ravel()
-    prof = prof - cv2.GaussianBlur(prof.reshape(-1, 1), (0, 0), 14 * k / 2).ravel()
-
-    # As lajes são periódicas, com o passo variando devagar com a perspectiva: ajusta y(i) = a + b·i + c·i²
-    # (i = 0 na laje do 23º) maximizando o brilho somado nas 16 linhas previstas. Um pico isolado (uma
-    # jardineira, uma luz) não puxa a medida, porque todas as lajes entram juntas.
+    x0, x1 = int((TOWER[0] + 16) * k), int((TOWER[1] - 16) * k)
+    prof = cv2.GaussianBlur(g[:, x0:x1].mean(1).reshape(-1, 1), (0, 0), 1.0 * k).ravel()
+    prof = prof - cv2.GaussianBlur(prof.reshape(-1, 1), (0, 0), 10 * k).ravel()
     samp = lambda y: float(np.interp(y * k, np.arange(len(prof)), prof))
-    best = (-1e9, TOP22, PITCH, 0.0)
-    for a in np.arange(TOP22 - 10, TOP22 + 10, 0.25):
-        for b in np.arange(PITCH - 2.5, PITCH + 2.5, 0.05):
-            for c in np.arange(-0.12, 0.121, 0.02):
-                ys = [a + b * i + c * i * i for i in range(16)]
-                if ys[-1] > LH + b:
-                    continue
-                sc = sum(samp(y) for y in ys if y < LH - 1)
+
+    best = (-1e9, SLAB18, PITCH, 0.0)
+    for a in np.arange(SLAB18 - 6, SLAB18 + 6, 0.2):
+        for b in np.arange(PITCH - 1.2, PITCH + 1.2, 0.02):
+            for c in np.arange(-0.03, 0.031, 0.01):
+                sc = sum(samp(a + b * i + c * i * i) for i in range(18))
                 if sc > best[0]:
                     best = (sc, a, b, c)
     _, a, b, c = best
-    edges = {22 - i: round(a + b * i + c * i * i, 2) for i in range(15)}  # n → topo do pavimento n
-    pitch = b + c * 14
-    print(f"lajes: y = {a:.2f} + {b:.2f}·i + {c:.3f}·i²")
-    floors = []
-    for n in range(8, 23):
-        y0 = edges[n]
-        y1 = edges[n - 1] if n - 1 in edges else min(LH, round(y0 + pitch, 2))
-        if y1 - y0 > 0.6 * pitch:  # só os pavimentos inteiros no quadro
-            floors.append({"n": n, "y0": y0, "y1": y1})
-    mid = round((ROOF + edges[22]) / 2, 2)  # duplex: o 23º embaixo, o 24º em cima
-    floors += [{"n": 23, "y0": mid, "y1": edges[22]}, {"n": 24, "y0": float(ROOF), "y1": mid}]
-    px = KF["portrait"]["x"]
+    slab = [a + b * i + c * i * i for i in range(18)]  # slab[i]: topo do pavimento 18 − i
+    print(f"lajes dos andares tipo: y = {a:.2f} + {b:.2f}·i + {c:+.3f}·i²")
+
+    def peak(y):
+        ys = np.arange(y - 5, y + 5, 0.1)
+        return float(ys[int(np.argmax([samp(v) for v in ys]))])
+
+    top, mid, garden = (peak(EXTRA[n]) for n in ("top", "mid", "garden"))
+    edges = [top, mid] + slab + [garden]  # 21 linhas → 20 pavimentos, de cima para baixo
+    floors = [{"n": FLOORS - i, "y0": round(edges[i], 2), "y1": round(edges[i + 1], 2)} for i in range(FLOORS)][::-1]
+    assert all(f["y1"] - f["y0"] > 0.7 * b for f in floors), "faixa estreita demais: confira a prancha de --debug"
+
+    # px de cada série publicada: as inteiras só mudam de escala; a em pé é um recorte (x deslocado)
+    tw = AMB["tower"]
+    wl = tw["day"]["w"]
+    tall = tw["tall"]
+    kp = wl["l"] / LW
     series = {
-        "frames": {"w": 1920, "h": 1080, "x": 0, "lw": LW},
-        "frames-l": {"w": 2560, "h": 1440, "x": 0, "lw": LW},
-        "frames-m": {"w": 1280, "h": 720, "x": 0, "lw": LW},
-        "frames-mp": {"w": 1080, "h": 1620, "x": GEN["portrait"]["x"][KF["frame"] - 1], "lw": GEN["portrait"]["w"]},
-        "stills": {"w": KF["w"], "h": KF["h"], "x": 0, "lw": LW},
-        "stills-l": {"w": KF["l"]["w"], "h": KF["l"]["h"], "x": 0, "lw": LW},
-        "stills-p": {"w": round(KF["portrait"]["w"] / LW * KF["l"]["w"]), "h": KF["l"]["h"], "x": px, "lw": KF["portrait"]["w"]},
+        "torre": {"w": wl["d"], "k": wl["d"] / LW, "x": 0},
+        "torre-l": {"w": wl["l"], "k": wl["l"] / LW, "x": 0},
+        "torre-m": {"w": wl["m"], "k": wl["m"] / LW, "x": 0},
+        "torre-p": {"w": round(tall["w"] * kp), "k": kp, "x": round(tall["x"] * kp)},
     }
-    for s in series.values():  # px da série por unidade lógica, e as faixas em px dela
-        s["k"] = round(s["w"] / s["lw"], 5)
-        s["bands"] = [[round(f["y0"] * s["k"], 1), round(f["y1"] * s["k"], 1)] for f in floors]
-        s["tower"] = [round((TOWER[0] - s["x"]) * s["k"], 1), round((TOWER[1] - s["x"]) * s["k"], 1)]
-    out = {"ref": [LW, LH], "frame": KF["frame"], "tower": list(TOWER), "pitch": round(pitch, 2), "below": list(range(1, floors[0]["n"])), "floors": floors, "series": series}
-    json.dump(out, open("src/floors.json", "w", encoding="utf-8"), indent=1)
-    print(f"{len(floors)} pavimentos medidos ({floors[0]['n']}º ao 24º), passo {pitch:.2f} px lógicos; do {floors[0]['n'] - 1}º para baixo, abaixo do quadro")
+    for s in series.values():
+        s["k"] = round(s["k"], 5)
+        s["tower"] = [round(TOWER[0] * s["k"] - s["x"]), round(TOWER[1] * s["k"] - s["x"])]
+        s["floors"] = [[f["n"], round(f["y0"] * s["k"]), round(f["y1"] * s["k"])] for f in floors]
+    out = {"ref": [LW, LH], "count": FLOORS, "tower": list(TOWER), "tall": tall, "floors": floors, "series": series}
+    json.dump(out, open("src/floors.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    hs = [f["y1"] - f["y0"] for f in floors]
+    print(f"{FLOORS} pavimentos; altura das faixas de {min(hs):.1f} a {max(hs):.1f} px lógicos (tipo: {b:.2f})")
+
     if "--debug" in sys.argv:
-        os.makedirs("out", exist_ok=True)
-        dbg = img.copy()
+        c0, c1 = int(TOWER[0] * k) - 260, int(TOWER[1] * k) + 260
+        dbg = img[:, c0:c1].copy()
         for f in floors:
-            for y in (f["y0"], f["y1"]):
-                cv2.line(dbg, (int(TOWER[0] * k), int(y * k)), (int(TOWER[1] * k), int(y * k)), (0, 200, 255), 2)
-            cv2.putText(dbg, str(f["n"]), (int(TOWER[1] * k) + 10, int((f["y0"] + f["y1"]) / 2 * k) + 8), 0, 1.0, (0, 200, 255), 2)
-        cv2.imwrite("out/floors_debug.jpg", cv2.resize(dbg, (1360, 765)), [cv2.IMWRITE_JPEG_QUALITY, 85])
+            y0, y1 = int(f["y0"] * k), int(f["y1"] * k)
+            cv2.line(dbg, (int(TOWER[0] * k) - c0, y0), (int(TOWER[1] * k) - c0, y0), (0, 220, 255), 2)
+            cv2.putText(dbg, str(f["n"]), (int(TOWER[1] * k) - c0 + 14, (y0 + y1) // 2 + 9), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+        y1 = int(floors[0]["y1"] * k)
+        cv2.line(dbg, (int(TOWER[0] * k) - c0, y1), (int(TOWER[1] * k) - c0, y1), (0, 220, 255), 2)
+        cv2.imwrite("out/floors_debug.jpg", dbg, [cv2.IMWRITE_JPEG_QUALITY, 88])
 
 
 if __name__ == "__main__":
