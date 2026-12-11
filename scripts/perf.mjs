@@ -1,10 +1,11 @@
 // Checagem de fluidez: build de produção, modo normal (Lenis + preloader), rola o filme inteiro
 // com a roda do mouse e mede o intervalo entre quadros (rAF) e as tarefas longas (> 50 ms).
-// Uso: npm run build && node scripts/perf.mjs [--mobile]
+// Uso: npm run build && node scripts/perf.mjs [--mobile | --dpr2]
 import { preview } from 'vite'
 import { chromium } from 'playwright'
 
 const mobile = process.argv.includes('--mobile')
+const dpr2 = process.argv.includes('--dpr2') // MacBook 1440 × 900 @2 (série de 2560)
 const server = await preview({ preview: { port: 4322, strictPort: true }, logLevel: 'warn' })
 const gpu = process.argv.includes('--gpu')
 const browser = await chromium.launch(
@@ -15,7 +16,9 @@ const browser = await chromium.launch(
 const page = await browser.newPage(
   mobile
     ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
-    : { viewport: { width: 1920, height: 1080 } },
+    : dpr2
+      ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }
+      : { viewport: { width: 1920, height: 1080 } },
 )
 if (mobile) {
   // aproxima um celular intermediário: CPU 4× mais lenta
@@ -74,7 +77,7 @@ const r = await page.evaluate(() => {
     })(),
   }
 })
-console.log(`${mobile ? 'celular (CPU 4× mais lenta)' : 'desktop 1920×1080'}: ${r.n} quadros`)
+console.log(`${mobile ? 'celular (CPU 4× mais lenta)' : dpr2 ? 'MacBook 1440×900 @2' : 'desktop 1920×1080'}: ${r.n} quadros`)
 console.log(`  fps médio ${r.fps.toFixed(1)} · intervalo p50 ${r.p50.toFixed(1)} ms · p95 ${r.p95.toFixed(1)} ms · p99 ${r.p99.toFixed(1)} ms`)
 console.log(`  GPU: ${r.gpu}`)
 if (r.render) console.log(`  canvas.render (quadros que desenharam): ${r.render.n} · p50 ${r.render.p50.toFixed(1)} ms · p95 ${r.render.p95.toFixed(1)} ms`)

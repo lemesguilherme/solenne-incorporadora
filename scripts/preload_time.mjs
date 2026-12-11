@@ -1,11 +1,12 @@
 // Tempo do preloader na primeira visita com rede emulada (padrão: 10 Mbps, 40 ms, cache vazio).
 // Depois rola rápido pelo filme e conta "buracos": quadros em que o canvas não tinha nenhuma imagem
 // para desenhar. Usa o build de produção.
-// Uso: npm run build && node scripts/preload_time.mjs [--mobile] [--mbps=10] [--latency=40] [--runs=3] [--net]
+// Uso: npm run build && node scripts/preload_time.mjs [--mobile | --dpr2] [--mbps=10] [--latency=40] [--runs=3] [--net]
 import { preview } from 'vite'
 import { chromium } from 'playwright'
 
 const mobile = process.argv.includes('--mobile')
+const dpr2 = process.argv.includes('--dpr2') // MacBook 1440 × 900 @2 (série de 2560)
 const mbps = Number((process.argv.find((a) => a.startsWith('--mbps=')) ?? '--mbps=10').slice(7))
 const runs = Number((process.argv.find((a) => a.startsWith('--runs=')) ?? '--runs=3').slice(7))
 const latency = Number((process.argv.find((a) => a.startsWith('--latency=')) ?? '--latency=40').slice(10))
@@ -20,7 +21,9 @@ for (let r = 0; r < runs; r++) {
   const ctx = await browser.newContext(
     mobile
       ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
-      : { viewport: { width: 1920, height: 1080 } },
+      : dpr2
+        ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }
+        : { viewport: { width: 1920, height: 1080 } },
   )
   const page = await ctx.newPage()
   const cdp = await ctx.newCDPSession(page)
@@ -67,7 +70,7 @@ for (let r = 0; r < runs; r++) {
 
   // logo em seguida: rolagem rápida pelo filme todo (~2 telas por segundo), contando quadros sem imagem
   if (r === 0) {
-    const vh = mobile ? 844 : 1080
+    const vh = mobile ? 844 : dpr2 ? 900 : 1080
     for (let y = 0; y <= vh * 10.2; y += vh / 6) {
       await page.evaluate((v) => window.scrollTo(0, v), y)
       await page.waitForTimeout(80)
@@ -79,7 +82,7 @@ for (let r = 0; r < runs; r++) {
   await ctx.close()
 }
 const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]
-console.log(`${mobile ? 'celular' : 'desktop'} · ${mbps} Mbps, ${latency} ms, cache vazio · ${runs} execuções`)
+console.log(`${mobile ? 'celular' : dpr2 ? 'MacBook @2' : 'desktop'} · ${mbps} Mbps, ${latency} ms, cache vazio · ${runs} execuções`)
 console.log(`  cortina começa a abrir: ${opens.map((t) => (isNaN(t) ? 'n/d' : t.toFixed(1) + 's')).join(', ')} (mediana ${isNaN(med(opens)) ? 'n/d' : med(opens).toFixed(1) + 's'})`)
 console.log(`  preloader removido:     ${times.map((t) => t.toFixed(1) + 's').join(', ')} (mediana ${med(times).toFixed(1)}s)`)
 console.log(`  rolagem rápida logo depois: ${checked} posições, quadros desenhados sem imagem: ${holes < 0 ? 'n/d' : holes}`)
