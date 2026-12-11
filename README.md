@@ -110,23 +110,27 @@ escolher o andar, abrir a planta em 3D, entrar nos ambientes e ver como a luz do
 | --- | --- |
 | ![A fachada com o andar aceso, o trilho de andares e a ficha](docs/andar.webp) | ![Planta da cobertura duplex em corte, com os dois pavimentos](docs/planta-cobertura.webp) |
 
-- **Fachada interativa.** A imagem é a mesma do repouso do filme, no mesmo enquadramento. As faixas de
-  cada pavimento vêm de `src/floors.json`, medido pelas lajes da própria imagem
-  (`scripts/calibrate_floors.py`): o passo entre lajes é ajustado em conjunto, de modo que uma jardineira ou
-  uma luz isolada não desloca a medida. As faixas são desenhadas num SVG com o sistema de coordenadas do
-  quadro, dentro do mesmo retângulo da imagem, e por isso acompanham a torre em qualquer tela. O trilho de
-  andares é um controle deslizante (setas, Home/End, Page Up/Down; Enter abre a planta) e cada troca é
-  anunciada. No celular a ficha vira gaveta, e a fachada sobe para a faixa não ficar atrás dela.
-- **Pontos de vista.** Aérea e Rua entram pelo óculo. Entardecer e Hora azul são a mesma torre: a imagem
-  noturna foi alinhada à do entardecer (escala, posição e um ajuste fino vertical pelas lajes), e a troca
-  acontece em dois tempos, primeiro o céu, depois as janelas.
+- **Fachada interativa.** A torre aparece inteira, de frente, do jardim à cobertura: vinte pavimentos. As
+  faixas de cada um vêm de `src/floors.json`, medido pelas lajes da própria imagem
+  (`scripts/calibrate_floors.py`): as dezoito lajes dos andares tipo são ajustadas em conjunto, de modo que
+  uma jardineira ou uma luz isolada não desloca a medida. As faixas são desenhadas num SVG com o sistema de
+  coordenadas do quadro, dentro do mesmo retângulo da imagem, e por isso acompanham a torre em qualquer
+  tela. Onde a imagem sobra na vertical (tela larga e baixa, ou a gaveta do celular), a fachada desliza só
+  o que falta para o andar escolhido e a sua etiqueta ficarem inteiros na tela. O trilho de andares é um
+  controle deslizante (setas, Home/End, Page Up/Down; Enter abre a planta) e cada troca é anunciada. No
+  celular a ficha vira gaveta.
+- **Pontos de vista.** Aérea e Rua entram pelo óculo. Entardecer e Hora azul são a mesma tomada, em duas
+  luzes: o script confere que as duas imagens coincidem (menos de meio pixel de diferença) e a troca é um
+  crossfade em dois tempos, primeiro o céu, depois as janelas.
 - **Planta em 3D.** As três tipologias são modeladas por script no Blender (`scripts/blender/`, sem
   interface): paredes em corte a 1,20 m, pisos e marcenaria com texturas assadas de até 1024 px, mobília
   numa coleção separada e um nó por ambiente, com nome e área. Saem daí o modelo (glTF com compressão
   meshopt e texturas WebP, de 0,4 a 0,65 MB por tipologia) e o poster, renderizado no Cycles. No site, o
   Three.js é importado só depois do clique em "Explorar planta": a faixa do andar se abre até a tela cheia
   (a mesma transição do filme), o poster aparece na hora e a cena entra por cima quando está pronta. A
-  câmera tem limites de órbita e de aproximação, a mobília pode ser retirada e a cobertura mostra os dois
+  câmera é enquadrada pela caixa do modelo e pela área livre entre o título e a barra de controles, em
+  qualquer proporção de tela, e tem limites de órbita e de aproximação; a mobília pode ser retirada e a
+  cobertura mostra os dois
   pavimentos, juntos ou um de cada vez. Parada, a cena não redesenha.
 - **Luz do dia.** O controle vai das 6h às 19h. A posição do sol é calculada para São Paulo (latitude
   −23,55°) em 21 de dezembro, com declinação e equação do tempo; a cor da luz vai do âmbar ao branco quente
@@ -136,9 +140,11 @@ escolher o andar, abrir a planta em 3D, entrar nos ambientes e ver como a luz do
   Os percursos são vídeo (H.264 e AV1, 1080p e 720p) e não sequência de quadros: a compressão entre quadros
   entrega cada percurso em 2 a 3 MB, contra cerca de 10 MB em imagens. A volta é um arquivo próprio, com o
   mesmo filme invertido. Dois percursos tinham um trecho com imagem sobreposta: o trecho foi cortado e, no
-  instante da emenda, um montante cruza a tela inteira.
-- **Vista do andar.** Um panorama arrastável (mouse, dedo ou setas) com a vista aproximada daquela altura,
-  recortada de quadros do próprio filme.
+  instante da emenda, um montante cruza a tela inteira. O título e a legenda trocam no meio da passagem,
+  junto com a imagem.
+- **Vista do andar.** Um panorama arrastável (mouse, dedo ou setas) com a vista aproximada daquela altura:
+  uma fotografia para os andares baixos (1º ao 7º), uma para os do meio (8º ao 14º) e uma para os altos e
+  a cobertura (15º ao 20º), com folga para arrastar em qualquer tela.
 - **Sem peso para quem não abre.** Nada disso é baixado antes do clique: a visita que só assiste ao filme
   baixa o mesmo que antes. Passar o mouse no botão adianta só o código da fachada.
 - **Sem WebGL, com placa fraca ou com `prefers-reduced-motion`**, a planta fica no poster, os ambientes
@@ -201,7 +207,7 @@ só no fim liga o AVIF em `src/avif.json`).
 | `node scripts/shot_reduced.mjs` | Com `prefers-reduced-motion`, as seções estáticas e o seletor funcionando |
 | `node scripts/check_prod.mjs <url> [--mobile \| --dpr2]` | Produção: nenhum erro de console, nenhuma resposta 4xx/5xx, cache de 1 ano nos estáticos e, parada depois do preloader, só o começo do filme baixado |
 | `node scripts/check_fallback.mjs [--mobile]` | Sem AVIF (simulado), o site pede só WebP e desenha tudo; com AVIF, pede AVIF nas séries ligadas |
-| `node scripts/shots_explore.mjs` | Capturas de cada estado da Etapa 2, no desktop e no celular |
+| `node scripts/shots_explore.mjs` | Capturas de cada estado da Etapa 2 em seis telas (de 1920 × 1080 a 360 × 740); falha se a etiqueta, a ficha ou a maquete saem da área livre |
 | `node scripts/pranchas.mjs` | Pranchas de revisão de cada capítulo, com os quadros do meio das transições |
 | `npm run record` | Vídeos de apresentação em 16:9 e 9:16, a 60 fps |
 
