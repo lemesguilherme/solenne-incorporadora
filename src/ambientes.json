@@ -109,14 +109,60 @@
    }
   }
  },
- "night": {
-  "on": "/vistas/noite",
-  "off": "/vistas/noite-apagada",
-  "align": [
-   1.065,
-   1.0863,
-   64.0,
-   -63.96
-  ]
+ "tower": {
+  "day": {
+   "base": "/vistas/torre",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "off": {
+   "base": "/vistas/torre-apagada",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "on": {
+   "base": "/vistas/torre-noite",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "tall": {
+   "x": 352,
+   "w": 576
+  }
+ },
+ "floorviews": {
+  "baixa": {
+   "base": "/vistas/andar-baixa",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "media": {
+   "base": "/vistas/andar-media",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  },
+  "alta": {
+   "base": "/vistas/andar-alta",
+   "w": {
+    "l": 4080,
+    "d": 2720,
+    "m": 1920
+   }
+  }
  }
 }

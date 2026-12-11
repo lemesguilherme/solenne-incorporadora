@@ -2,10 +2,10 @@
 #   public/ambientes/<nome>[-l|-m].{avif,webp}   fotos dos ambientes: 2720 px, a versão ampliada em 4080 (-l,
 #                                                mesmo upscale das imagens de repouso) e 1920 (-m)
 #   public/vistas/<nome>[-l|-m].{avif,webp}      pontos de vista da torre (aérea e rua), nas mesmas séries
-#   public/vistas/noite[-apagada][-p].{avif,webp} a torre na hora azul, ALINHADA ao keyframe 02 (mesma escala e
-#                                                posição das lajes, para o crossfade e as faixas dos andares
-#                                                valerem nas duas), com as janelas acesas e apagadas; -p é o
-#                                                recorte em pé, na mesma janela do keyframe 02
+#   public/vistas/torre[-apagada|-noite][-l|-m|-p]  a torre inteira, de frente: entardecer, hora azul com as
+#                                                janelas apagadas e hora azul acesa (a mesma tomada, conferida
+#                                                aqui); -p é o recorte em pé, 4:5, centrado na torre
+#   public/vistas/andar-<baixa|media|alta>[-l|-m]  a vista de cada faixa de andares
 #   public/ambientes/v/<de>-<para>-<1080|720>.{mp4,webm}  passagens entre ambientes (H.264 e AV1), nos dois
 #                                                sentidos (a volta é o mesmo trecho codificado de trás para a
 #                                                frente: tocar um arquivo é mais liso que buscar para trás)
@@ -21,7 +21,7 @@
 #   sala_cozinha 86–102  a sala se dissolve na cozinha (limpo até o 85 e a partir do 103)
 #   suite_banho  52–58   a parede se desfaz numa porta (limpo até o 51 e a partir do 59)
 #   sala_terraco         sem fusão
-# Uso: python -X utf8 scripts/build_ambientes.py [--fotos] [--noite] [--videos] [--verify]
+# Uso: python -X utf8 scripts/build_ambientes.py [--fotos] [--torre] [--videos] [--verify]
 import json
 import os
 import subprocess
@@ -45,8 +45,9 @@ PHOTOS = {
     "terraco": "assets/ambientes/terraco.jpg",
 }
 VIEWS = {"aerea": "assets/ambientes/torre_aerea.jpg", "rua": "assets/ambientes/torre_baixo.jpg"}
-NIGHT = "assets/ambientes/torre_noite.jpg"
-DUSK = "assets/keyframes/02_torre_entardecer.jpg"
+TOWER_DAY, TOWER_NIGHT = "assets/ambientes/torre_inteira.jpg", "assets/ambientes/torre_inteira_noite.jpg"
+TOWER_TALL = (352, 576)  # recorte em pé (x, largura) em px do quadro lógico de 1280: 4:5, centrado na torre
+FLOOR_VIEWS = {"baixa": "assets/ambientes/vista_baixa.jpg", "media": "assets/ambientes/vista_media.jpg", "alta": "assets/ambientes/vista_alta.jpg"}
 # (de, para, arquivo, último quadro que entra)
 CLIPS = [
     ("sala", "terraco", "assets/video/amb_sala_terraco_1080p.mp4", 191),
@@ -85,68 +86,6 @@ def series(img, name, out):
     return {"base": f"/{out.split('/', 1)[1]}/{name}", "w": {"l": big.shape[1], "d": img.shape[1], "m": 1920}}
 
 
-def edges(gray):
-    g = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), 2)
-    return np.abs(cv2.Sobel(g, cv2.CV_32F, 0, 1)), np.abs(cv2.Sobel(g, cv2.CV_32F, 1, 0))
-
-
-def align_night(dusk, night):
-    """Similaridade (escala + translação) que leva a torre da hora azul para cima da torre do keyframe 02.
-    As duas imagens têm a mesma torre em enquadramentos diferentes: mede-se pelas lajes (bordas
-    horizontais) e pelas quinas (bordas verticais), dentro da caixa da torre no keyframe 02."""
-    k = 0.25  # busca em 1/4 da resolução
-    small = lambda im: cv2.resize(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
-    a, b = small(dusk), small(night)
-    ah, av = edges(a)
-    box = (slice(int(120 * k), int(1500 * k)), slice(int(1150 * k), int(2050 * k)))
-    best = (-1, 1.0, 0, 0)
-    for s in np.arange(1.05, 1.13, 0.005):
-        bs = cv2.resize(b, None, fx=s, fy=s, interpolation=cv2.INTER_LINEAR)
-        bh, bv = edges(bs)
-        for tx in range(-10, 60, 2):
-            for ty in range(-40, 10, 1):
-                M = np.float32([[1, 0, tx], [0, 1, ty]])
-                wh = cv2.warpAffine(bh, M, (a.shape[1], a.shape[0]))[box]
-                wv = cv2.warpAffine(bv, M, (a.shape[1], a.shape[0]))[box]
-                c = float((wh * ah[box]).sum() / (np.linalg.norm(wh) * np.linalg.norm(ah[box]) + 1e-6)
-                          + (wv * av[box]).sum() / (np.linalg.norm(wv) * np.linalg.norm(av[box]) + 1e-6))
-                if c > best[0]:
-                    best = (c, s, tx / k, ty / k)
-    c, s, tx, ty = best
-    print(f"  noite → keyframe 02: escala {s:.3f}, dx {tx:.0f}, dy {ty:.0f} (correlação {c:.3f})")
-    return np.float32([[s, 0, tx], [0, s, ty]])
-
-
-def refine_rows(dusk, night, M):
-    """Ajuste fino só na vertical: as câmeras das duas imagens não são a mesma e o passo das lajes sai
-    um pouco diferente. Compara o perfil de bordas horizontais no miolo da torre e corrige escala e
-    deslocamento em y, para as faixas dos andares valerem nas duas luzes."""
-    h, w = dusk.shape[:2]
-    k = w / 1280
-    cur = cv2.warpAffine(night, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-
-    def prof(im):
-        g = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 2)
-        return np.abs(cv2.Sobel(g, cv2.CV_32F, 0, 1))[:, int(637 * k):int(848 * k)].mean(1)
-
-    pa, pb = prof(dusk), prof(cur)
-    idx = np.arange(int(60 * k), int(715 * k))
-    a = pa[idx]
-    a = (a - a.mean()) / a.std()
-    best = (-9.0, 1.0, 0.0)
-    for sy in np.arange(0.95, 1.08, 0.002):
-        for ty in np.arange(-80, 80, 1.0):
-            b = np.interp((idx - ty) / sy, np.arange(len(pb)), pb)
-            c = float((a * (b - b.mean()) / (b.std() + 1e-6)).mean())
-            if c > best[0]:
-                best = (c, sy, ty)
-    c, sy, ty = best
-    print(f"  ajuste vertical: escala {sy:.3f}, dy {ty:.0f} (correlação {c:.2f})")
-    out = M.copy()
-    out[1] = [0, M[1, 1] * sy, M[1, 2] * sy + ty]
-    return out
-
-
 def lights_off(night):
     """A mesma imagem com as janelas apagadas: onde a luz é quente e forte (interiores acesos), o brilho
     cai para o tom do vidro escuro; a máscara é suavizada para não deixar contorno."""
@@ -170,30 +109,41 @@ def photos():
     print("pontos de vista")
     for name, path in VIEWS.items():
         man["views"][name] = series(read(path), name, OUT_V)
-    man.update(night_views())
+    man.update(tower())
     return man
 
 
-def night_views():
+def tower():
+    """A torre inteira, de frente, no entardecer e na hora azul: as duas fotos são a mesma tomada (o
+    deslocamento entre elas é conferido aqui), então a troca de luz é um crossfade direto. A versão de
+    janelas apagadas é o tempo do meio: primeiro o céu escurece, depois as janelas acendem."""
+    day, night = read(TOWER_DAY), read(TOWER_NIGHT)
+    assert day.shape == night.shape, "as duas fotos da torre precisam ter o mesmo tamanho"
+
+    def ed(im):
+        g = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 1.5)
+        return np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))
+
+    h, w = day.shape[:2]
+    (dx, dy), _ = cv2.phaseCorrelate(ed(day), ed(night), cv2.createHanningWindow((w, h), cv2.CV_32F))
+    print(f"torre: entardecer × hora azul deslocadas em {dx:+.2f}, {dy:+.2f} px")
+    if max(abs(dx), abs(dy)) > 0.75:
+        sys.exit("as fotos da torre não estão alinhadas: a troca de luz mostraria a torre dobrada")
+    off = np.clip(lights_off(night) + 0.5, 0, 255).astype(np.uint8)
     man = {}
-    dusk, night = read(DUSK), read(NIGHT)
-    M = refine_rows(dusk, night, align_night(dusk, night))
-    h, w = dusk.shape[:2]
-    on = cv2.warpAffine(night, M, (w, h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
-    off = lights_off(on)
-    gen = json.load(open(B.GEN, encoding="utf-8"))
-    kf02 = next(s for s in gen["stills"] if s["name"] == "kf02")
-    px = round(kf02["portrait"]["x"] / 1280 * w)
-    pw = round(kf02["portrait"]["w"] / 1280 * w)
-    for name, img in (("noite", on), ("noite-apagada", off)):
-        kb = save(os.path.join(OUT_V, name), img)
-        # em pé: a mesma janela do keyframe 02, na escala da versão ampliada
-        big = np.clip(B.upscale_still(np.clip(img + 0.5, 0, 255).astype(np.uint8), f"amb-{name}") + 0.5, 0, 255).astype(np.uint8)
+    k = w / 1280
+    x0, pw = round(TOWER_TALL[0] * k), round(TOWER_TALL[1] * k)
+    for key, name, img in (("day", "torre", day), ("off", "torre-apagada", off), ("on", "torre-noite", night)):
+        man[key] = series(img, name, OUT_V)
+        # em pé: a janela 4:5 centrada na torre, na escala da versão ampliada
+        big = np.clip(B.upscale_still(img, f"amb-{name}") + 0.5, 0, 255).astype(np.uint8)
         kl = big.shape[1] / w
-        kp = save(os.path.join(OUT_V, name + "-p"), big[:, round(px * kl):round((px + pw) * kl)])
-        print(f"  {name}: {kb['avif']}/{kb['webp']} KB · em pé {kp['avif']}/{kp['webp']} KB")
-    man["night"] = {"on": "/vistas/noite", "off": "/vistas/noite-apagada", "align": [round(float(v), 4) for v in (M[0, 0], M[1, 1], M[0, 2], M[1, 2])]}
-    return man
+        kp = save(os.path.join(OUT_V, name + "-p"), big[:, round(x0 * kl):round((x0 + pw) * kl)])
+        print(f"  {name} em pé: {kp['avif']}/{kp['webp']} KB")
+    man["tall"] = {"x": TOWER_TALL[0], "w": TOWER_TALL[1]}
+    print("vista de cada faixa de andares")
+    views = {k: series(read(path), "andar-" + k, OUT_V) for k, path in FLOOR_VIEWS.items()}
+    return {"tower": man, "floorviews": views}
 
 
 def clip_frames(path, key, last):
@@ -294,11 +244,12 @@ def main():
         verify()
     only = [a for a in sys.argv[1:] if a in ("--fotos", "--videos")]
     man = json.load(open(MANIFEST, encoding="utf-8")) if os.path.exists(MANIFEST) else {}
-    if (not only and "--noite" not in sys.argv) or "--fotos" in only:
+    if (not only and "--torre" not in sys.argv) or "--fotos" in only:
         man.update(photos())
-    if "--noite" in sys.argv:
-        man.update(night_views())
-    if (not only and "--noite" not in sys.argv) or "--videos" in only:
+    man.pop("night", None)
+    if "--torre" in sys.argv:
+        man.update(tower())
+    if (not only and "--torre" not in sys.argv) or "--videos" in only:
         print("passagens entre ambientes")
         man["clips"] = videos()
     json.dump(man, open(MANIFEST, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
