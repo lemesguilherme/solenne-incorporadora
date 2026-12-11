@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 
 const W = 1280
 const H = 720
+rmSync('out/explore/rec', { recursive: true, force: true }) // só a gravação desta rodada fica na pasta
 mkdirSync('out/explore/rec', { recursive: true })
 const server = await preview({ preview: { port: 4327, strictPort: true }, logLevel: 'warn' })
 const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] })
@@ -25,7 +26,7 @@ await page.locator('[data-explore]').click()
 await page.waitForSelector('.ex')
 await page.waitForTimeout(1500)
 const band = (n) => page.evaluate((k) => window.__ex.bandBox(k), n)
-for (const n of [17, 19, 21]) {
+for (const n of [13, 15, 17]) {
   const b = await band(n)
   await page.mouse.move(b.x + b.w * 0.55, b.y + b.h / 2, { steps: 12 })
   await page.waitForTimeout(450)

@@ -154,7 +154,7 @@ for (const p of PROFILES) {
   await click('[data-explore]')
   await page.waitForSelector('.ex')
   await page.waitForTimeout(1300)
-  for (const n of [15, 23, 4]) {
+  for (const n of [11, 19, 2]) {
     await page.evaluate((k) => window.__ex.select(k), n)
     await page.waitForTimeout(700)
     await probe(`fachada ${n}º`)
@@ -169,7 +169,7 @@ for (const p of PROFILES) {
   await probe('vista do andar')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(500)
-  for (const n of [15, 24]) {
+  for (const n of [11, 20]) {
     await page.evaluate((k) => window.__ex.select(k), n)
     await click('.ex__go')
     await page.waitForSelector(GL ? '.pl[data-ready]' : '.pl')
