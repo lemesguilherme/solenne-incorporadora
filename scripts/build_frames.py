@@ -640,7 +640,8 @@ def main():
     gen["frames"] = {"count": count, "segments": segs}
     gen["portrait"] = {"dir": "/frames-mp", "w": PORTRAIT_W * 1280 / W,
                        "x": [round(float(x) * 1280 / W, 2) for x in crop_x]}
-    gen["stills"] = stills
+    # as âncoras de repouso (scripts/build_ancoras.py) não são feitas aqui: ficam como estão
+    gen["stills"] = sorted(stills + [s for s in gen.get("stills", []) if s.get("rest")], key=lambda s: s["frame"])
     json.dump(gen, open(GEN, "w"), indent=1)
     mb = {k: round(v / 1e6, 1) for k, v in sizes.items()}
     print(f"ok em {time.time() - t0:.0f}s · MB: {mb}")
