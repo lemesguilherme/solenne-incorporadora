@@ -82,6 +82,25 @@ repouso, levada ao quadro por essa homografia, já na grade de 3840 px; o tom co
 rampa até zero em 2 px. Assim a nitidez não cai na chegada ao repouso. Os quadros trocados levam uma
 versão na URL, porque o cache deles é de 1 ano.
 
+Longe dos keyframes entram as âncoras: quadros do próprio filme refeitos em alta definição (2720 px), no
+mesmo enquadramento. Cada uma é conferida antes de entrar (tem de ser o quadro com menos de 1 px de
+deslocamento) e ganha um de três papéis, conforme o movimento da câmera ali:
+
+- No estúdio a câmera anda devagar: duas âncoras (quadros 30 e 41) viram fonte de detalhe como um keyframe e
+  fecham o trecho entre os dois repousos da maquete. Onde duas fontes se alcançam, o quadro leva as duas
+  texturas, cada uma com o seu peso, com a energia preservada. A homografia das âncoras é suavizada no tempo,
+  mas nunca além de 0,3 px da medida: o vídeo tem um solavanco de verdade ali, e alisá-lo faria a textura
+  deslizar.
+- Na cobertura e na subida do lazer a câmera anda rápido e a homografia não alcança vizinho nenhum. O quadro
+  de repouso de cada capítulo (213 e 435) vira então só imagem de repouso: aparece com o filme parado ali,
+  em mistura no fim da desaceleração, e some ao voltar a rolar. Quem atravessa rolando não a vê, porque um
+  quadro nítido sozinho entre quadros moles piscaria. O tom é o do quadro do filme e só a textura vem da
+  âncora, então a troca não muda cor nem posição.
+- Os quadros 200 e 411 são as imagens fixas desses dois capítulos no modo sem animação.
+
+Essas imagens saem de `scripts/build_ancoras.py`, nas mesmas séries das de keyframe (2720, 4080 e o recorte em
+pé), em AVIF e WebP, com um hash do conteúdo no nome.
+
 As séries de 1920, 2560 e o recorte em pé saem também em AVIF (q65, 22% a 28% menores que o WebP com a
 mesma fidelidade). O site só usa AVIF numa série quando `src/avif.json` diz que ela está completa, e só
 se o navegador decodifica; senão, WebP. Quem gera os AVIF e o manifesto é `scripts/build_avif.py`.
@@ -205,6 +224,9 @@ Os AVIF saem depois, de forma separada e retomável, a partir desse cache:
 só no fim liga o AVIF em `src/avif.json`). `scripts/extend_stills.py` apaga os AVIF dos quadros que regrava:
 rodar o `build_avif.py` em seguida refaz só esses.
 
+As âncoras refeitas ficam em `assets/ancoras/hd/` (fora do repositório, como as outras fontes);
+`scripts/export_ancoras.py` exporta os quadros de origem e a lista com o papel de cada uma.
+
 ## Verificações
 
 | Comando | O que garante |
@@ -223,10 +245,11 @@ rodar o `build_avif.py` em seguida refaz só esses.
 | `node scripts/shots_explore.mjs` | Capturas de cada estado da Etapa 2 em seis telas (de 1920 × 1080 a 360 × 740); falha se a etiqueta, a ficha ou a maquete saem da área livre |
 | `node scripts/pranchas.mjs` | Pranchas de revisão de cada capítulo, com os quadros do meio das transições |
 | `python -X utf8 scripts/nitidez.py` | Nitidez de cada quadro em relação à imagem de repouso mais próxima, por trecho |
-| `python -X utf8 scripts/prancha_extensao.py` | Extensão das imagens de repouso, antes × depois: prancha em 100% de zoom, vídeo do trecho e fatia no tempo de cada imagem-chave |
+| `python -X utf8 scripts/prancha_extensao.py` | Extensão das imagens de repouso, antes × depois: prancha em 100% de zoom, vídeo do trecho e fatia no tempo de cada imagem-chave e de cada âncora; `--faixa=12-56` faz o mesmo num trecho que atravessa várias fontes |
+| `node scripts/check_repouso.mjs [--video]` | Âncoras de repouso: o painel pousa no quadro certo, a imagem entra em mistura e some ao voltar a rolar, e quem atravessa rolando não a vê; grava a tela com e sem a imagem para comparar em 100% |
 | `npm run record` | Vídeos de apresentação em 16:9 e 9:16, a 60 fps |
 
-`check_ui`, `check_fallback`, `perf`, `preload_time`, `traffic`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
+`check_ui`, `check_fallback`, `check_repouso`, `perf`, `preload_time`, `traffic`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
 
 ### Trechos cortados do vídeo-fonte
 
