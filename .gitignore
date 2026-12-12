@@ -31,6 +31,7 @@ desktop.ini
 __pycache__/
 *.py[cod]
 .venv/
+.venv-fluxo/
 venv/
 
 # Deploy

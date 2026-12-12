@@ -2,7 +2,8 @@
 # Refaz a saída final de cada quadro (antes da compressão) a partir do cache do pipeline, do mesmo jeito
 # que scripts/build_frames.py (tom do quadro composto + detalhe do upscale + estabilização temporal +
 # gesso exato no estúdio e, perto de cada keyframe, a extensão da imagem de repouso, com o plano de
-# scripts/extend_stills.py), e grava só os .avif ao lado dos .webp, que nunca são tocados.
+# scripts/extend_stills.py, e o detalhe levado por fluxo óptico, com o plano de scripts/fluxo.py), e grava
+# só os .avif ao lado dos .webp, que nunca são tocados.
 #
 # Seguro para rodar e interromper:
 # - pula os .avif que já existem (se cair, rodar de novo retoma de onde parou);
@@ -27,6 +28,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_frames as B  # noqa: E402
 import extend_stills as X  # noqa: E402
+import fluxo as F  # noqa: E402
 
 AVIF_Q = 65  # ~28% menor que o WebP com a mesma fidelidade (SSIM); a textura fina cai ~3%
 SERIES = ("frames", "frames-l", "frames-mp")
@@ -91,6 +93,11 @@ def work(job):
     masks = studio_masks(studio) if studio else {}
     stab = B.Stabilizer()
     ext = X.Extender()
+    flow = F.Flow()
+    # o detalhe por fluxo depende do quadro anterior: até o último .avif que falta, ele roda sempre
+    missing = [g for g in chain["g"] if g in wanted and any(not os.path.exists(os.path.join(out_dir, d, f"{g:04d}.avif"))
+                                                           for d in (["frames", "frames-l"] + (["frames-mp"] if g % 2 == 1 else [])))]
+    need = max(missing) if missing else 0
     for g in chain["g"]:
         if g > last:
             break
@@ -113,10 +120,10 @@ def work(job):
         if src[g][0] == "studio":
             m = cv2.resize(masks[src[g][2]], (B.W2, B.H2), interpolation=cv2.INTER_LINEAR)[..., None]
             f = m * f + (1 - m) * B.GESSO[::-1]
-        if not todo and g != first:
+        if not todo and g != first and not (g in flow and g < need):
             q.put(("pulou", g, 0))
             continue
-        out = ext.apply(g, np.clip(f + 0.5, 0, 255).astype(np.uint8), m)
+        out = flow.apply(g, ext.apply(g, np.clip(f + 0.5, 0, 255).astype(np.uint8), m))
         o1 = cv2.resize(out, (B.W, B.H), interpolation=cv2.INTER_AREA)
         if g == first:
             # o cache ainda gera exatamente o WebP publicado? (senão os AVIF não seriam o mesmo quadro)

@@ -20,8 +20,17 @@ import build_frames as B  # noqa: E402
 import extend_stills as X  # noqa: E402
 
 OUT = "assets/ancoras"
-# (quadro, motivo). No máximo 16, a cada 12 a 16 quadros nos trechos moles, primeiro onde o texto para.
+# (quadro, motivo). A cada 12 a 16 quadros nos trechos moles, primeiro onde o texto para; depois, onde a
+# propagação por fluxo óptico (scripts/fluxo.py) pede uma fonte a cada ~15 px de deslocamento da câmera.
 ANCHORS = [
+    (76, "torre: começo do capítulo A obra, antes do alcance por fluxo do kf02"),
+    (172, "aproximação: depois do alcance por fluxo do kf02"),
+    (184, "aproximação: último quadro antes da transição T2"),
+    (250, "sala: entrada depois do montante, câmera a 4,6 px por quadro"),
+    (257, "sala: idem, liga com a 262"),
+    (425, "lazer: antes do repouso (872 vh)"),
+    (430, "lazer: idem, liga com a 435"),
+    (441, "lazer: depois do repouso, liga a 435 com a 450"),
     (30, "estúdio, entre o alcance do kf01 (até 24) e o do kf01b (a partir de 47)"),
     (41, "estúdio, idem; a maquete já maior no quadro"),
     (191, "cobertura: onde a transição T2 entrega o filme e o capítulo começa"),
@@ -40,8 +49,9 @@ ANCHORS = [
     (465, "rooftop: antes do alcance do kf04 (que começa em 479)"),
 ]
 # O que cada âncora refeita faz no site (coluna "uso" da lista). As que não estão aqui ficam de fora: a
-# câmera anda rápido demais nelas para a homografia levar o detalhe aos vizinhos, e um quadro nítido
-# sozinho no meio de um trecho mole piscaria no scroll. Entram quando houver propagação por fluxo óptico.
+# câmera anda rápido demais nelas (5 a 17 px por quadro) para o detalhe chegar aos vizinhos, e um quadro
+# nítido sozinho no meio de um trecho mole piscaria no scroll.
+FLOW = "ENTROU, detalhe por fluxo óptico (fluxo.py): "
 USE = {
     30: "ENTROU, detalhe por homografia (extend_stills.py --ancoras): a câmera anda devagar no estúdio e a âncora alcança os quadros 16 a 40",
     41: "ENTROU, detalhe por homografia (extend_stills.py --ancoras): alcança os quadros 33 a 51; com a 30, fecha o buraco entre o kf01 e o kf01b",
@@ -50,7 +60,18 @@ USE = {
     411: "ENTROU, imagem fixa do Lazer no modo sem animação (build_ancoras.py): não depende de alcance",
     435: "ENTROU, imagem de repouso do Lazer (build_ancoras.py): só aparece com o filme parado no repouso; sem alcance (0 vizinhos)",
 }
-OUT_OF = "de fora: sem alcance por homografia (espera a propagação por fluxo óptico)"
+USE.update({
+    76: FLOW + "preenche o começo da torre, onde o detalhe do kf02 já não chega",
+    172: FLOW + "aproximação, quadros 162 a 184",
+    184: FLOW + "fim da aproximação, quadros 171 a 184",
+    250: FLOW + "entrada da sala, quadros 247 a 255",
+    257: FLOW + "entrada da sala, quadros 251 a 263",
+    262: FLOW + "sala, quadros 256 a 268",
+    275: FLOW + "sala, quadros 264 a 303, junto com o detalhe do kf03",
+    450: FLOW + "rooftop, quadros 440 a 459",
+    465: FLOW + "rooftop, quadros 450 a 485, junto com o detalhe do kf04",
+})
+OUT_OF = "de fora: trecho de câmera rápida, o detalhe não alcança os vizinhos (ali valem o repouso e a parada magnética)"
 
 
 def fine(bgr):
@@ -60,7 +81,7 @@ def fine(bgr):
 
 
 def main():
-    assert len(ANCHORS) <= 16
+    ANCHORS.sort()
     gen = json.load(open(B.GEN, encoding="utf-8"))
     src, _ = X.sequence(gen)
     B.setup_junctions()

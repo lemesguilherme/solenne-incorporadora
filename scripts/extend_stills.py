@@ -63,6 +63,9 @@ ANCHOR_MAX = 1.0  # px (em 1920): deslocamento máximo da âncora refeita em rel
 ANCHOR_CC = 0.90  # correlação mínima com o quadro depois de alinhada
 ANCHOR_REACH = 4  # uma âncora que não alcança tantos vizinhos (peso ≥ 0,5) fica de fora: um quadro nítido
 #                   sozinho no meio de um trecho mole piscaria no scroll
+# Trechos em que o detalhe das âncoras vai por fluxo óptico (scripts/fluxo.py), não por homografia: a torre e
+# a aproximação, a sala e o fim do rooftop. As âncoras refeitas desses trechos não entram aqui.
+FLOW_ZONES = [(58, 184), (247, 318), (440, 493)]
 SERIES = ("frames", "frames-l", "frames-m", "frames-mp")
 W, H, W2, H2 = B.W, B.H, B.W2, B.H2
 CORE2 = (slice(120, -120), slice(120, -120))
@@ -262,7 +265,7 @@ def hd_anchors(gen):
     files = sorted(f for f in os.listdir(ANCHOR_DIR) if re.fullmatch(r"a\d{4}_\w+\.png", f)) if os.path.isdir(ANCHOR_DIR) else []
     out = []
     taken = {st["frame"] for st in gen["stills"] + gen.get("fixed", [])}
-    files = [f for f in files if int(f[1:5]) not in taken]
+    files = [f for f in files if int(f[1:5]) not in taken and not any(a <= int(f[1:5]) <= b for a, b in FLOW_ZONES)]
     for f in files:
         g, path = int(f[1:5]), os.path.join(ANCHOR_DIR, f)
         im = cv2.imread(path)
@@ -317,6 +320,17 @@ class Extender:
                 self.cache.pop(next(iter(self.cache)))
             self.cache[name] = (im.shape[:2], im - B.lowpass(im, SIGMA_X * k))
         return self.cache[name]
+
+    def detail(self, src, h):
+        """Textura fina da fonte `src` levada a um quadro pela homografia h (px de 1920), na grade 2×, e
+        a máscara (0–1) de onde ela existe."""
+        (sh, sw), hp_s = self.texture(src)
+        a = self.sources.get(src, {}).get("a")
+        hm = np.array(h, np.float64).reshape(3, 3) @ (np.array(a, np.float64).reshape(3, 3) if a else np.eye(3))
+        M = scale(2) @ hm @ np.linalg.inv(scale(sw / W))
+        hp = cv2.warpPerspective(hp_s, M, (W2, H2), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
+        v = cv2.warpPerspective(np.ones((sh, sw), np.float32), M, (W2, H2), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        return hp, cv2.GaussianBlur(cv2.erode(v, np.ones((33, 33), np.uint8)), (0, 0), 12)
 
     def apply(self, g, out, mask=None):
         """out: saída do quadro g (BGR uint8, 3840). mask: máscara da maquete (0–1, 3840) no estúdio,
@@ -454,13 +468,16 @@ def main():
     for d in SERIES:
         os.makedirs(os.path.join(out_dir, d), exist_ok=True)
     ext = Extender(plan, files)
+    # os quadros que o scripts/fluxo.py regrava depois não servem para conferir o cache
+    fp = "scripts/.cache/fluxo.json"
+    flowed = {int(g) for g in json.load(open(fp, encoding="utf-8"))["frames"]} if os.path.exists(fp) else set()
     done = 0
     for chain in A.chains(gen):
         mine = [g for g in chain["g"] if g in plan]
         if not mine:
             continue
         # o cache ainda gera o quadro publicado? conferido num quadro do plano que a extensão não toca
-        probe = next((g for g in chain["g"] if g not in plan and g < max(mine)), None)
+        probe = next((g for g in chain["g"] if g not in plan and g not in flowed and g < max(mine)), None)
         for g, out, m in base_outputs(chain, max(mine)):
             if g == probe:
                 pub = open(os.path.join("public", "frames", f"{g:04d}.webp"), "rb").read()
