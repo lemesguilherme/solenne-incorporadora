@@ -47,7 +47,7 @@ for (const dir of ['frames', 'frames-l', 'frames-m', 'frames-mp']) {
   }
   console.log(`   ${dir}: ${files.length} arquivos, nenhum de fantasma? ${fails === 0 ? 'sim' : 'NÃO'}`)
 }
-for (const s of gen.stills) if (isGhost(s.frame)) fail(`repouso ${s.name} vem de um fantasma`)
+for (const s of [...gen.stills, ...(gen.fixed ?? [])]) if (isGhost(s.frame)) fail(`imagem ${s.name} vem de um fantasma`)
 
 const tl = readFileSync('src/timeline.ts', 'utf8')
 const TOTAL = +tl.match(/TOTAL = (\d+)/)[1]

@@ -43,8 +43,11 @@ def main():
         g += s["cut"]
         for i in range(s["from"], s["to"] + 1):
             group[i] = g
-    stills = {s["frame"]: sharp("public" + s["file"]) for s in GEN["stills"]}
-    names = {s["frame"]: s["name"] for s in GEN["stills"]}
+    # referência: só as imagens de repouso dos keyframes. As âncoras de repouso (rest) têm textura natural,
+    # com variância do Laplaciano menor que a do upscale, e mudariam a régua de um trecho para o outro
+    refs = [s for s in GEN["stills"] if not s.get("rest")]
+    stills = {s["frame"]: sharp("public" + s["file"]) for s in refs}
+    names = {s["frame"]: s["name"] for s in refs}
     rows = {}
     for i in range(1, GEN["frames"]["count"] + 1):
         v = sharp(os.path.join(d, f"{i:04d}.webp"))
