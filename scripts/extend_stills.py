@@ -25,8 +25,8 @@
 # dos trechos, exportados por scripts/export_ancoras.py e refeitos em 2720 × 1530 em
 # assets/ancoras/hd/aNNNN_trecho.png. Cada uma entra como mais uma fonte de detalhe, igual a um keyframe:
 # mesma medida, mesmos limites e mesma rampa. Antes, o alinhamento é conferido: a imagem refeita tem de
-# ser o quadro NNNN com no máximo ANCHOR_MAX px de deslocamento (homografia para o quadro do vídeo, medida
-# nos cantos e no centro); acima disso a âncora é pulada, com aviso. Entre duas âncoras vizinhas o quadro
+# ser o quadro NNNN com no máximo ANCHOR_MAX px de deslocamento (homografia para o quadro composto, medida
+# nos cantos e no centro da área que tem assunto); acima disso a âncora é pulada, com aviso. Entre duas âncoras vizinhas o quadro
 # leva as duas texturas, cada uma com o seu peso (que só cai ao se afastar) e a homografia suavizada no
 # tempo, com a energia preservada: a troca de uma para a outra é uma fusão lenta, sem tremor.
 # Limite conhecido: a transferência é por homografia. Onde a câmera anda rápido (a entrada do drone na
@@ -55,6 +55,7 @@ REACH = 60  # no máximo tantos quadros para cada lado
 TAIL = 3  # para de medir depois de tantos quadros seguidos acima de E_HI
 SIGMA_X = 2 * B.SIGMA  # px na grade 2×: a mesma separação tom/textura da imagem de repouso
 SMOOTH_K = 3  # meia janela (quadros) do ajuste quadrático das homografias
+SMOOTH_MAX = 0.3  # px (em 1920): nas âncoras, o máximo que a suavização pode afastar um canto da homografia medida
 PLAN = "scripts/.cache/extend.json"
 ANCHOR_DIR = "assets/ancoras/hd"
 ANCHOR_SIZE = (2720, 1530)
@@ -153,18 +154,32 @@ def border_error(a, b, Hm):
     return (max(cells), float(np.median(mag[edge]))) if cells else (99.0, 99.0)
 
 
-def smooth_h(hs):
+def smooth_h(hs, limit=None):
     """Suaviza no tempo uma lista de homografias (a primeira é a âncora, identidade, e não muda):
-    ajuste quadrático local da trajetória de cada canto do quadro."""
+    ajuste quadrático local da trajetória de cada canto do quadro. A suavização só pode tirar o ruído do
+    alinhamento, nunca mudar o movimento: o vídeo tem solavancos de verdade (um passo com o dobro do
+    tamanho entre dois quadros), e uma janela que atravessa um deles espalharia o salto pelos vizinhos,
+    com a textura deslizando sobre a imagem. Com `limit` (px), onde o ajuste se afasta mais que isso da
+    medida vale a janela de um lado só (antes ou depois do solavanco) e, se nem assim, a própria medida.
+    O limite vale para as âncoras (o estúdio tem um solavanco entre os quadros 34 e 35). Nos keyframes
+    fica a janela inteira: lá o limite foi medido e deixava alguns quadros tremendo mais, não menos."""
     pts = np.array([cv2.perspectiveTransform(CORNERS[None], h)[0].ravel() for h in hs])  # (n, 8)
     out = pts.copy()
     n = len(hs)
     for i in range(1, n):
-        a, b = max(0, i - SMOOTH_K), min(n, i + SMOOTH_K + 1)
-        if b - a < 4:
-            continue
-        t = np.arange(a, b) - i
-        out[i] = np.polyfit(t, pts[a:b], 2)[-1]
+        best = None
+        for a, b in ((i - SMOOTH_K, i + SMOOTH_K + 1), (i - SMOOTH_K, i + 1), (i, i + SMOOTH_K + 1)):
+            a, b = max(0, a), min(n, b)
+            if b - a < 4:
+                continue
+            fit = np.polyfit(np.arange(a, b) - i, pts[a:b], 2)[-1]
+            dev = float(np.abs(fit - pts[i]).max())
+            if best is None or dev < best[0]:
+                best = (dev, fit)
+            if limit is None or dev <= limit:
+                break
+        if best is not None and (limit is None or best[0] <= limit):
+            out[i] = best[1]
     return [np.eye(3)] + [cv2.getPerspectiveTransform(CORNERS, out[i].reshape(4, 2).astype(np.float32)) for i in range(1, n)]
 
 
@@ -203,7 +218,7 @@ def measure(gen, sources, only=None):
                 w = min(w, 1 - B.smoothstep((float(np.median(pad[i:i + 5])) - E_LO) / (E_HI - E_LO)))
                 ws.append(w)
                 row["w"] = round(w, 3)
-            hs = smooth_h(hs)
+            hs = smooth_h(hs, SMOOTH_MAX if st.get("file") else None)
             for g, hm, e, w in zip(gs, hs[1:], es, ws):
                 if w > 0.02:
                     plan.setdefault(g, []).append({"src": st["name"], "w": round(w, 4), "h": [round(float(x), 9) for x in hm.ravel()], "e": round(e, 3)})
@@ -212,29 +227,52 @@ def measure(gen, sources, only=None):
     return dict(sorted(plan.items())), table
 
 
+def composed_gray(g):
+    """O quadro g como o site o mostra antes do upscale (scripts/.cache/composed), em cinza."""
+    im = cv2.imread(os.path.join(B.COMPOSED, f"{g:04d}.png"), cv2.IMREAD_GRAYSCALE)
+    if im is None:
+        raise SystemExit(f"quadro composto {g:04d} fora do cache: rode npm run assets")
+    return im
+
+
+def align_anchor(im, gray):
+    """Alinhamento de uma âncora refeita (BGR, 2720) com o quadro do filme (cinza, 1920): devolve
+    (homografia da âncora para o quadro em px de 1920, maior deslocamento, correlação).
+    A referência é o quadro composto, que é o que o site mostra e de onde a âncora foi exportada: no
+    estúdio ele não é o quadro do vídeo (o fundo vira o gesso liso), e contra o vídeo a correlação cai e
+    a homografia se ajusta ao fundo. O deslocamento é medido nos cantos e no centro da área que tem
+    assunto (bordas fortes): onde só há fundo liso a homografia não tem como ser medida, e não importa."""
+    small = cv2.cvtColor(cv2.resize(im, (W, H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+    gm = np.hypot(cv2.Sobel(small, cv2.CV_32F, 1, 0), cv2.Sobel(small, cv2.CV_32F, 0, 1))
+    ys, xs = np.where(gm > np.percentile(gm, 97))
+    x0, x1, y0, y1 = (float(np.percentile(v, q)) for v in (xs, ys) for q in (2, 98))
+    pts = np.float32([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [(x0 + x1) / 2, (y0 + y1) / 2]])[None]
+    hf, inl = feature_h(small, gray)
+    hm, cc = refine(small, gray, hf if hf is not None and inl > 200 else np.eye(3))
+    return hm, float(np.abs(cv2.perspectiveTransform(pts, hm) - pts).reshape(-1, 2).max()), cc
+
+
 def hd_anchors(gen):
     """Âncoras refeitas em assets/ancoras/hd que passam na conferência de alinhamento:
-    [{name, frame, file, a}], com `a` = homografia (px de 1920) da âncora para o quadro."""
+    [{name, frame, file, a}], com `a` = homografia (px de 1920) da âncora para o quadro.
+    As que já têm outro papel (imagem de repouso ou imagem fixa de um capítulo, scripts/build_ancoras.py)
+    não entram como fonte de detalhe."""
     import re
     src, _ = sequence(gen)
     files = sorted(f for f in os.listdir(ANCHOR_DIR) if re.fullmatch(r"a\d{4}_\w+\.png", f)) if os.path.isdir(ANCHOR_DIR) else []
     out = []
-    taken = {st["frame"] for st in gen["stills"]}
-    gray = read_gray(src, [int(f[1:5]) for f in files if int(f[1:5]) in src])
-    pts = np.float32([[0, 0], [W - 1, 0], [W - 1, H - 1], [0, H - 1], [W / 2, H / 2]])[None]
+    taken = {st["frame"] for st in gen["stills"] + gen.get("fixed", [])}
+    files = [f for f in files if int(f[1:5]) not in taken]
     for f in files:
         g, path = int(f[1:5]), os.path.join(ANCHOR_DIR, f)
         im = cv2.imread(path)
-        if g not in src or g in taken or im is None:
-            print(f"  âncora {f}: pulada (quadro fora do filme, já é keyframe ou arquivo ilegível)")
+        if g not in src or im is None:
+            print(f"  âncora {f}: pulada (quadro fora do filme ou arquivo ilegível)")
             continue
         if (im.shape[1], im.shape[0]) != ANCHOR_SIZE:
             print(f"  âncora {f}: pulada ({im.shape[1]}×{im.shape[0]}, esperado {ANCHOR_SIZE[0]}×{ANCHOR_SIZE[1]})")
             continue
-        small = cv2.cvtColor(cv2.resize(im, (W, H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-        hf, inl = feature_h(small, gray[g])
-        hm, cc = refine(small, gray[g], hf if hf is not None and inl > 200 else np.eye(3))
-        d = float(np.abs(cv2.perspectiveTransform(pts, hm) - pts).reshape(-1, 2).max())
+        hm, d, cc = align_anchor(im, composed_gray(g))
         if d > ANCHOR_MAX or cc < ANCHOR_CC:
             print(f"  âncora {f}: pulada (deslocamento {d:.2f} px, correlação {cc:.3f}; limites {ANCHOR_MAX} px e {ANCHOR_CC})")
             continue
@@ -382,7 +420,8 @@ def main():
     gen = json.load(open(B.GEN, encoding="utf-8"))
     only = set(arg("only", "").split(",")) - {""}
     out_dir = arg("out", "public")
-    sources = [{"name": st["name"], "frame": st["frame"]} for st in gen["stills"]]
+    # as âncoras que são só imagem de repouso (rest) não têm alcance: não estendem nada
+    sources = [{"name": st["name"], "frame": st["frame"]} for st in gen["stills"] if not st.get("rest")]
     extra = hd_anchors(gen) if "--ancoras" in sys.argv else []
     files = {a["name"]: {"file": a["file"], "a": a["a"]} for a in extra}
     plan, table = measure(gen, sources + extra, only)
