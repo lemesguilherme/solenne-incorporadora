@@ -5,7 +5,7 @@ import gsap from 'gsap'
 import ScrollTrigger from 'gsap/ScrollTrigger'
 import SplitText from 'gsap/SplitText'
 import Lenis from 'lenis'
-import { Film, STILLS } from './film'
+import { Film, STILLS, rev } from './film'
 import { SCENES, TOTAL, at } from './timeline'
 import { hero, obra, setLines } from './scenes/hero'
 import { pavimentos } from './scenes/pavimentos'
@@ -103,7 +103,7 @@ async function bootReduced() {
     el.style.backgroundImage = `url(${s.file})`
   })
   document.querySelectorAll<HTMLElement>('[data-bg-frame]').forEach((el) => {
-    el.style.backgroundImage = `url(/frames/${el.dataset.bgFrame!.padStart(4, '0')}.webp)`
+    el.style.backgroundImage = `url(/frames/${el.dataset.bgFrame!.padStart(4, '0')}.webp${rev(+el.dataset.bgFrame!)})`
   })
   document.querySelectorAll<HTMLElement>('[data-stat]').forEach((el) => {
     el.querySelector('[data-num]')!.textContent = Number(el.dataset.stat).toLocaleString('pt-BR')

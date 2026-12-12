@@ -31,7 +31,7 @@ for (const avif of [false, true]) {
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   page.on('requestfinished', (r) => {
-    const m = r.url().match(/\/frames[^/]*\/\d+\.(webp|avif)$/)
+    const m = r.url().match(/\/frames[^/]*\/\d+\.(webp|avif)(\?|$)/)
     if (m) kinds[m[1]]++
   })
   await page.goto('http://localhost:4331/?perf')

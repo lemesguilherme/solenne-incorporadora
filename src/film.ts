@@ -53,7 +53,11 @@ const avifOk = new Promise<boolean>((res) => {
   img.src = AVIF_1PX
 })
 let avif = false
-const src = (i: number, dir: string) => `/${dir}/${pad(i)}.${avif && AVIF_DIRS.has(dir) ? 'avif' : 'webp'}`
+// Os quadros têm cache de 1 ano com o mesmo nome. Os que foram regravados depois (a extensão das imagens
+// de repouso, scripts/extend_stills.py) levam a versão na URL, para ninguém ficar com o quadro antigo.
+const EXT = (gen as { extend?: { v: string; ranges: number[][] } }).extend
+export const rev = (i: number) => (EXT && EXT.ranges.some(([a, b]) => i >= a && i <= b) ? `?v=${EXT.v}` : '')
+const src = (i: number, dir: string) => `/${dir}/${pad(i)}.${avif && AVIF_DIRS.has(dir) ? 'avif' : 'webp'}${rev(i)}`
 const LARGE_PX = 2100
 // Janela de carga (em quadros do filme): WIN_BASE à frente parado ou devagar, mais WIN_LOOK_S segundos
 // de filme na velocidade atual, até WIN_MAX; WIN_BEHIND para trás (quem volta um pouco); WIN_NEAR em
