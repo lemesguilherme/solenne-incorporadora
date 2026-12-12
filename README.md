@@ -84,7 +84,7 @@ versão na URL, porque o cache deles é de 1 ano.
 
 Longe dos keyframes entram as âncoras: quadros do próprio filme refeitos em alta definição (2720 px), no
 mesmo enquadramento. Cada uma é conferida antes de entrar (tem de ser o quadro com menos de 1 px de
-deslocamento) e ganha um de três papéis, conforme o movimento da câmera ali:
+deslocamento) e ganha um de quatro papéis, conforme o movimento da câmera ali:
 
 - No estúdio a câmera anda devagar: duas âncoras (quadros 30 e 41) viram fonte de detalhe como um keyframe e
   fecham o trecho entre os dois repousos da maquete. Onde duas fontes se alcançam, o quadro leva as duas
@@ -97,6 +97,16 @@ deslocamento) e ganha um de três papéis, conforme o movimento da câmera ali:
   quadro nítido sozinho entre quadros moles piscaria. O tom é o do quadro do filme e só a textura vem da
   âncora, então a troca não muda cor nem posição.
 - Os quadros 200 e 411 são as imagens fixas desses dois capítulos no modo sem animação.
+- Na torre, na aproximação, na sala e no fim do rooftop a câmera anda devagar, mas a cena tem paralaxe e uma
+  homografia não basta. Ali o detalhe vai por fluxo óptico (`scripts/fluxo.py`): fluxo denso nos dois
+  sentidos entre o quadro e o quadro da âncora, o detalhe fino da âncora levado por ele e o tom do próprio
+  quadro. Vale só onde a ida e a volta do fluxo batem e o tom confere; em oclusões e bordas que entram em
+  cena fica a textura do quadro. O detalhe some aos poucos entre 14 e 30 px de deslocamento da câmera, e
+  entre duas âncoras entra a mistura das duas. As fontes são nove âncoras refeitas e os quadros em que a
+  homografia já entrega a textura inteira de um keyframe, de onde o detalhe dele segue adiante (o da torre
+  chega ao começo do capítulo "A obra"). Na cobertura, na travessia e na subida do lazer a câmera anda de 5
+  a 17 px por quadro, cada âncora alcançaria um a três vizinhos, e o quadro tem borrão de movimento: ali
+  nada é propagado.
 
 Essas imagens saem de `scripts/build_ancoras.py`, nas mesmas séries das de keyframe (2720, 4080 e o recorte em
 pé), em AVIF e WebP, com um hash do conteúdo no nome.
@@ -124,6 +134,17 @@ Em pé, o celular baixa um recorte próprio de cada quadro (a janela de 720 × 1
 1080 × 1620 vindos da versão ampliada), centrado no assunto. Nos repousos, o recorte vem da imagem-chave
 ampliada, em 1530 × 2295. A pista de scroll fica 30% mais longa no toque. Ao soltar o dedo, o deslize tem
 distância proporcional à velocidade e pousa no ponto de repouso à frente, quando ele está perto.
+
+### Paradas magnéticas
+
+Nos trechos de câmera rápida a imagem nítida só existe no repouso do capítulo. Por isso, quando a rolagem
+para dentro de um capítulo (roda ou toque, 180 ms sem input e a página parada), com o repouso à frente no
+sentido do gesto e a até 36% do comprimento do capítulo, a página desliza até ele em 0,6 a 0,9 s
+(`src/magnet.ts`), e a imagem de repouso entra. Quem acabou de passar pelo repouso não é puxado de volta, e
+nas bordas do capítulo (as transições) nada é puxado. Qualquer input cancela na hora. Teclado, barra de
+rolagem e cliques (painel de andares, CTAs) desarmam o ímã; com a Etapa 2 aberta, no formulário e no rodapé
+ele não age. A Maquete fica de fora: o repouso dela é o topo da página. Com `prefers-reduced-motion` ele nem
+existe: naquele modo cada capítulo já é uma seção parada com a imagem nítida.
 
 ## Etapa 2: andares, planta 3D e ambientes
 
@@ -222,7 +243,14 @@ em `REALESRGAN_DIR`, padrão `~/tools/realesrgan-ncnn-vulkan`) com o modelo que
 Os AVIF saem depois, de forma separada e retomável, a partir desse cache:
 `python -X utf8 scripts/build_avif.py` (até 4 processos, nunca apaga os WebP, pula o que já está pronto e
 só no fim liga o AVIF em `src/avif.json`). `scripts/extend_stills.py` apaga os AVIF dos quadros que regrava:
-rodar o `build_avif.py` em seguida refaz só esses.
+rodar o `build_avif.py` em seguida refaz só esses. O mesmo vale para o `scripts/fluxo.py`.
+
+O fluxo óptico (RAFT, `scripts/fluxo_raft.py`) roda num ambiente à parte, com PyTorch e torchvision com CUDA:
+`python -m venv .venv-fluxo`, depois `pip install torch torchvision --index-url
+https://download.pytorch.org/whl/cu128` e `pip install numpy opencv-python` dentro dele (ou aponte
+`FLUXO_PYTHON` para outro Python que os tenha). Os fluxos ficam em cache em `scripts/.cache/fluxo`; com o
+cache completo o ambiente não é usado. Em 1080p o RAFT não cabe em 6 GB de memória de vídeo: ele roda em
+1440 × 810.
 
 As âncoras refeitas ficam em `assets/ancoras/hd/` (fora do repositório, como as outras fontes);
 `scripts/export_ancoras.py` exporta os quadros de origem e a lista com o papel de cada uma.
@@ -246,10 +274,12 @@ As âncoras refeitas ficam em `assets/ancoras/hd/` (fora do repositório, como a
 | `node scripts/pranchas.mjs` | Pranchas de revisão de cada capítulo, com os quadros do meio das transições |
 | `python -X utf8 scripts/nitidez.py` | Nitidez de cada quadro em relação à imagem de repouso mais próxima, por trecho |
 | `python -X utf8 scripts/prancha_extensao.py` | Extensão das imagens de repouso, antes × depois: prancha em 100% de zoom, vídeo do trecho e fatia no tempo de cada imagem-chave e de cada âncora; `--faixa=12-56` faz o mesmo num trecho que atravessa várias fontes |
+| `python -X utf8 scripts/prancha_fluxo.py --antes=… --depois=public` | Detalhe levado por fluxo óptico, antes × depois em cada trecho: pranchas em 100% de zoom, vídeo lado a lado, fatia no tempo e tremor do detalhe fino |
+| `node scripts/check_magnet.mjs [--video]` | Paradas magnéticas, no desktop e no celular: parando em vários pontos de cada capítulo a página pousa no repouso (e a imagem nítida entra), não volta para quem já passou, não puxa de longe nem nas transições; um input durante o deslize cancela; teclado, Etapa 2 e formulário ficam de fora |
 | `node scripts/check_repouso.mjs [--video]` | Âncoras de repouso: o painel pousa no quadro certo, a imagem entra em mistura e some ao voltar a rolar, e quem atravessa rolando não a vê; grava a tela com e sem a imagem para comparar em 100% |
 | `npm run record` | Vídeos de apresentação em 16:9 e 9:16, a 60 fps |
 
-`check_ui`, `check_fallback`, `check_repouso`, `perf`, `preload_time`, `traffic`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
+`check_ui`, `check_fallback`, `check_repouso`, `check_magnet`, `perf`, `preload_time`, `traffic`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
 
 ### Trechos cortados do vídeo-fonte
 
