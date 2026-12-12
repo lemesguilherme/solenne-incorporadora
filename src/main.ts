@@ -14,6 +14,7 @@ import { sala } from './scenes/sala'
 import { lazer, rooftop } from './scenes/lazer'
 import { setupRec } from './rec'
 import { setupTouchLanding, GLIDE_LERP } from './touch'
+import { setupMagnet } from './magnet'
 import { setupElevator } from './elevator'
 import { setupVisit, firstVisitField } from './visit'
 import { fitOpsz } from './opsz'
@@ -217,6 +218,9 @@ async function boot() {
     gsap.ticker.lagSmoothing(0)
     lenis.stop()
     if (coarse) setupTouchLanding(lenis, st)
+    // depois do pouso do toque: o ímã só age com a página já parada
+    const magnet = setupMagnet(lenis, st)
+    if (params.has('perf')) (window as any).__magnet = magnet
   }
   if (params.has('perf')) (window as any).__lenis = lenis
   setupVisit()
