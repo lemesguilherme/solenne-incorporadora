@@ -116,6 +116,10 @@ UP_EXE = os.path.join(UP_DIR, "realesrgan-ncnn-vulkan.exe" if os.name == "nt" el
 UP_MODEL = "realesr-general-dn50-x4"  # saída 4×, reduzida para 2× (filtro de área)
 UP_BATCH = 40  # quadros por chamada (a saída 4× em PNG ocupa ~50 MB por quadro no disco)
 COMPOSED, UP_CACHE, UP_KF = "scripts/.cache/composed", "scripts/.cache/up", "scripts/.cache/up_kf"
+# Para a extensão das imagens de repouso (scripts/extend_stills.py, que roda depois deste script):
+# o quadro-âncora de cada keyframe como este script o gravou (a nitidez da imagem de repouso é acertada
+# por ele, e a extensão troca esse quadro em public/) e a imagem de repouso ampliada, sem compressão.
+ANCHOR_CACHE, STILL_CACHE = "scripts/.cache/anchor", "scripts/.cache/still"
 W2, H2 = 2 * W, 2 * H
 STAB_A = 0.35  # peso do quadro anterior no detalhe fino
 STAB_SIGMA = 2.0  # px na grade 2×: separação entre detalhe fino e o resto
@@ -480,9 +484,11 @@ def main():
     crop_x = np.round(xs * W - PORTRAIT_W / 2).astype(int)  # px da fonte 1920
 
     # 3) Quadros compostos, em 1920 (scripts/.cache/composed)
-    for d in (OUT_S,) if STILLS_ONLY else (OUT, OUT_L, OUT_M, OUT_MP, OUT_S, COMPOSED):
+    for d in (OUT_S,) if STILLS_ONLY else (OUT, OUT_L, OUT_M, OUT_MP, OUT_S, COMPOSED, ANCHOR_CACHE):
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
+    os.makedirs(STILL_CACHE, exist_ok=True)
+    anchors = {G[kf["anchor"]] for kf in KEYFRAMES}
     os.makedirs(os.path.dirname(STATS), exist_ok=True)
     stats = []
     sizes = {OUT: 0, OUT_L: 0, OUT_M: 0, OUT_MP: 0}
@@ -561,6 +567,8 @@ def main():
         webp(os.path.join(OUT_M, p), cv2.resize(out, (1280, 720), interpolation=cv2.INTER_AREA), 74)
         for d in (OUT, OUT_L, OUT_M):
             sizes[d] += os.path.getsize(os.path.join(d, p))
+        if g in anchors:
+            shutil.copy(os.path.join(OUT, p), os.path.join(ANCHOR_CACHE, p))
         if g % 2 == 1:  # o celular carrega 1, 3, 5…
             x0 = 2 * crop_x[g - 1]
             crop = cv2.resize(out[:, x0:x0 + 2 * PORTRAIT_W], PORTRAIT_OUT, interpolation=cv2.INTER_AREA)
@@ -586,7 +594,7 @@ def main():
         hp = (kw - lowpass(kw, s)) * kf["gain"]
         # a energia da textura em 2720 não é a mesma depois de reduzida: acerta para a imagem de
         # repouso, reduzida a 1920, ter a mesma nitidez do quadro do site no mesmo ponto
-        site = cv2.imread(os.path.join(OUT, f"{G[(av, an)]:04d}.webp")).astype(np.float32)
+        site = cv2.imread(os.path.join(ANCHOR_CACHE, f"{G[(av, an)]:04d}.webp")).astype(np.float32)
         hf = lambda x: float(np.abs(cv2.cvtColor(np.clip(x, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32)
                                     - cv2.GaussianBlur(cv2.cvtColor(np.clip(x, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 1.2)).mean())
         studio = av == "c1" and an <= 56
@@ -611,6 +619,7 @@ def main():
             ml = cv2.resize(mask_at(an), (Wl, Hl), interpolation=cv2.INTER_LINEAR)[..., None]
             big = ml * big + (1 - ml) * GESSO[::-1]
         big = np.clip(big + 0.5, 0, 255).astype(np.uint8)
+        cv2.imwrite(os.path.join(STILL_CACHE, f"{kf['name']}.png"), big, [cv2.IMWRITE_PNG_COMPRESSION, 1])
         lfile = f"{kf['name']}-l.webp"
         webp(os.path.join(OUT_S, lfile), big, 84)
         # recorte em pé: a mesma janela do quadro-âncora, na escala da versão ampliada

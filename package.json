@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
-    "assets": "python -X utf8 scripts/build_frames.py && python -X utf8 scripts/track.py && python -X utf8 scripts/build_previews.py",
+    "assets": "python -X utf8 scripts/build_frames.py && python -X utf8 scripts/extend_stills.py && python -X utf8 scripts/track.py && python -X utf8 scripts/build_previews.py",
     "record": "npm run build && node scripts/record.mjs"
   },
   "dependencies": {
