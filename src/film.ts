@@ -14,7 +14,22 @@ export const FRAME_H = 720
 export const SEGMENTS = gen.frames.segments
 export const FRAME_COUNT: number = gen.frames.count
 export const seg = (key: string) => SEGMENTS.find((s) => s.name === key)!
-export const STILLS = gen.stills
+// Imagens de repouso (2720 px): as dos keyframes e as âncoras de repouso (`rest`, scripts/build_ancoras.py).
+// `avif`: há um .avif ao lado de cada .webp (as âncoras; os nomes levam um hash do conteúdo).
+export type StillDef = {
+  name: string
+  frame: number
+  file: string
+  w: number
+  h: number
+  avif?: boolean
+  rest?: boolean
+  l: { file: string; w: number; h: number }
+  portrait: { file: string; x: number; w: number }
+}
+export const STILLS: StillDef[] = gen.stills
+// Imagens fixas dos capítulos sem imagem de repouso de keyframe, no modo sem animação (data-bg-frame)
+export const FIXED: StillDef[] = gen.fixed
 
 // Grupo de cada quadro: muda só nos cortes (as emendas entre vídeos são contínuas e misturam normalmente)
 const segOf: number[] = []
@@ -45,14 +60,16 @@ const pad = (i: number) => String(i).padStart(4, '0')
 const AVIF_DIRS = new Set(Object.entries(avifManifest).filter(([, done]) => done).map(([dir]) => dir))
 const AVIF_1PX =
   'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAK21kYXQSAAoIGAAGiAhoNCAyFRlHh4Yhh5555oAAAJBAyRxgi+oLBw=='
-const avifOk = new Promise<boolean>((res) => {
-  if (!AVIF_DIRS.size) return res(false)
+export const avifSupport = new Promise<boolean>((res) => {
   const img = new Image()
   img.onload = () => res(img.naturalWidth > 0)
   img.onerror = () => res(false)
   img.src = AVIF_1PX
 })
-let avif = false
+const avifOk = avifSupport.then((ok) => ok && AVIF_DIRS.size > 0)
+let avif = false // nos quadros (séries completas)
+let avifStills = false // nas imagens que têm .avif
+export const stillUrl = (file: string, s: StillDef, ok: boolean) => (ok && s.avif ? file.replace(/\.webp$/, '.avif') : file)
 // Os quadros têm cache de 1 ano com o mesmo nome. Os que foram regravados depois (a extensão das imagens
 // de repouso, scripts/extend_stills.py) levam a versão na URL, para ninguém ficar com o quadro antigo.
 const EXT = (gen as { extend?: { v: string; ranges: number[][] } }).extend
@@ -74,6 +91,14 @@ const FIXED_DPR = Number(new URLSearchParams(location.search).get('dpr')) || 0
 const MOVE_DPR = FIXED_DPR || 2
 const REST_DPR = FIXED_DPR || 3
 const REST_HOLD_MS = 250 // parado há tanto tempo antes de subir a densidade
+// Âncoras de repouso: o quadro é o repouso de um capítulo, mas os vizinhos não têm o detalhe dele (a
+// câmera anda rápido ali). A imagem só aparece com o filme parado ou quase: inteira a até REST_FLAT
+// quadros do repouso (o scroll pousa a uma fração de quadro dele), e some com a velocidade, de REST_V0 a
+// REST_V1 quadros/s. Quem passa rolando não vê a nitidez piscar; quem chega vê a mistura curta do fim
+// da desaceleração.
+const REST_FLAT = 0.3
+const REST_V0 = 2
+const REST_V1 = 8
 // Celular em pé: a janela de 720 × 1080 px da fonte (em 1080 × 1620, vinda da versão ampliada 2×), com
 // o centro seguindo o assunto quadro a quadro (scripts/build_frames.py). Desenhada na mesma sub-área do
 // quadro lógico de onde saiu.
@@ -84,7 +109,7 @@ type Rect = { x: number; y: number; w: number; h: number }
 const Tier = { None: 0, Preview: 1, Mid: 2, Full: 3 } as const
 type Tier = (typeof Tier)[keyof typeof Tier]
 
-type Still = { img?: HTMLImageElement; crop?: Rect; frame: number; full: boolean }
+type Still = { img?: HTMLImageElement; crop?: Rect; frame: number; full: boolean; rest: boolean }
 
 /**
  * Máscara das transições T2, T3 e do montante: o quadro `top` (congelado) fica por cima do filme
@@ -113,7 +138,7 @@ export class Film {
   files: string[] = [] // pasta de onde veio a versão atual de cada quadro (auditoria)
   tier: Tier[] = []
   // em pé, o repouso da sala vem inteiro (2720 px): a câmera faz uma panorâmica da oliveira à escada
-  stills: Still[] = STILLS.map((s) => ({ frame: s.frame, full: s.name === 'kf03' }))
+  stills: Still[] = STILLS.map((s) => ({ frame: s.frame, full: s.name === 'kf03', rest: !!s.rest }))
   blankFrames = 0
   frame = 1
   prevFrame = 1
@@ -135,6 +160,7 @@ export class Film {
   vel = 0 // quadros/s (suavizada): orienta o pré-carregamento
   private velT = 0
   private velF = 1
+  private restVel = 0
   private last = ''
   private band?: HTMLCanvasElement
   private released = false
@@ -284,7 +310,7 @@ export class Film {
       else if ('still' in t) {
         const s = STILLS[t.still]
         // em pé: o recorte (1530 × 2295) ou, na panorâmica da sala, a versão ampliada inteira (4080)
-        img.src = !this.portrait ? s.file : this.stills[t.still].full ? s.l.file : s.portrait.file
+        img.src = stillUrl(!this.portrait ? s.file : this.stills[t.still].full ? s.l.file : s.portrait.file, s, avifStills)
       } else {
         crop = t.tier === Tier.Full && this.portrait
         img.src = crop ? src(t.i, PT.dir.slice(1)) : src(t.i, t.tier === Tier.Full ? fullDir : 'frames-m')
@@ -316,8 +342,9 @@ export class Film {
       img.decode().then(finish, finish)
     }
     // começa depois do teste de AVIF (um data URI de 1 px: alguns ms)
-    avifOk.then((ok) => {
-      avif = ok
+    Promise.all([avifOk, avifSupport]).then(([frames, stills]) => {
+      avif = frames
+      avifStills = stills
       pump()
     })
     return { ready, all }
@@ -408,8 +435,12 @@ export class Film {
   render() {
     const now = performance.now()
     const dt = (now - this.velT) / 1000
-    if (dt > 0 && dt < 0.25) this.vel += ((this.frame - this.velF) / dt - this.vel) * Math.min(1, dt * 8)
-    else this.vel = 0
+    if (dt > 0 && dt < 0.25) {
+      const inst = (this.frame - this.velF) / dt
+      this.vel += (inst - this.vel) * Math.min(1, dt * 8)
+      // para a âncora de repouso: módulo da velocidade com teto (um salto de posição não segura a imagem)
+      this.restVel += (Math.min(4 * REST_V1, Math.abs(inst)) - this.restVel) * Math.min(1, dt * 8)
+    } else this.vel = this.restVel = 0
     this.velT = now
     this.velF = this.frame
     if (this.frame !== this.pumpF) {
@@ -421,13 +452,17 @@ export class Film {
     const c = this.cam
     const wp = this.wipe
     const wc = wp.cam
-    const key = `${this.frame.toFixed(3)}|${c.zoom}|${c.fx}|${c.fy}|${c.sx}|${c.sy}|${c.bg}|${c.clamp}|${c.free}|${wp.top}|${wp.p.toFixed(4)}|${wc ? `${wc.zoom}|${wc.fx}|${wc.fy}|${wc.sx}|${wc.sy}` : ''}|${c.edge ?? ''}|${this.mask ? this.mask.top + this.mask.key : ''}`
+    // âncora de repouso por perto: a presença dela depende da velocidade (no modo gravação, só da posição)
+    const v = (this.restVel - REST_V0) / (REST_V1 - REST_V0)
+    const gate = this.hq || v <= 0 ? 1 : v >= 1 ? 0 : 1 - v * v * (3 - 2 * v)
+    const nearRest = this.stills.some((s) => s.rest && s.img && Math.abs(this.frame - s.frame) < 1.5)
+    const key = `${nearRest ? gate.toFixed(2) : ''}|${this.frame.toFixed(3)}|${c.zoom}|${c.fx}|${c.fy}|${c.sx}|${c.sy}|${c.bg}|${c.clamp}|${c.free}|${wp.top}|${wp.p.toFixed(4)}|${wc ? `${wc.zoom}|${wc.fx}|${wc.fy}|${wc.sx}|${wc.sy}` : ''}|${c.edge ?? ''}|${this.mask ? this.mask.top + this.mask.key : ''}`
     // densidade: sobe com a imagem parada num repouso (nada mudou no canvas há REST_HOLD_MS: nem o
     // quadro, nem câmera, cortina ou máscara) e volta na primeira mudança. Trocar o tamanho do canvas
     // realoca e redesenha uma vez; o redesenho da troca não conta como mudança.
     if (key !== this.last) this.changedAt = now
     const sharp =
-      !this.hq && now - this.changedAt > REST_HOLD_MS && this.stills.some((s) => s.img && Math.abs(this.frame - s.frame) < 0.01)
+      !this.hq && now - this.changedAt > REST_HOLD_MS && this.stills.some((s) => s.img && Math.abs(this.frame - s.frame) < (s.rest ? REST_FLAT : 0.01))
     if (sharp !== this.sharp && REST_DPR !== MOVE_DPR && (window.devicePixelRatio || 1) > MOVE_DPR) {
       this.sharp = sharp
       this.resize()
@@ -472,11 +507,13 @@ export class Film {
     }
 
     // Imagem de repouso (2720 px): é o mesmo quadro, só com mais resolução; entra com mistura curta
-    // nos últimos 1,5 quadro antes do repouso, para a troca de nitidez nunca ser um salto.
+    // nos últimos 1,5 quadro antes do repouso, para a troca de nitidez nunca ser um salto. A âncora de
+    // repouso, além disso, só entra com o filme parado ou quase.
     let still = -1
     let alpha = 0
     this.stills.forEach((s, kk) => {
-      const al = 1 - Math.abs(this.frame - s.frame) / 1.5
+      const d = Math.abs(this.frame - s.frame)
+      const al = s.rest ? Math.min(1, (1.5 - d) / (1.5 - REST_FLAT)) * gate : 1 - d / 1.5
       if (s.img && al > alpha && segOf[Math.round(this.frame)] === segOf[s.frame]) (still = kk), (alpha = al)
     })
     if (still >= 0 && alpha > 0.01) {

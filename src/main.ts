@@ -5,7 +5,7 @@ import gsap from 'gsap'
 import ScrollTrigger from 'gsap/ScrollTrigger'
 import SplitText from 'gsap/SplitText'
 import Lenis from 'lenis'
-import { Film, STILLS, rev } from './film'
+import { Film, STILLS, FIXED, avifSupport, stillUrl, rev } from './film'
 import { SCENES, TOTAL, at } from './timeline'
 import { hero, obra, setLines } from './scenes/hero'
 import { pavimentos } from './scenes/pavimentos'
@@ -102,8 +102,14 @@ async function bootReduced() {
     const s = STILLS.find((x) => x.name === el.dataset.bgStill)!
     el.style.backgroundImage = `url(${s.file})`
   })
+  // capítulos sem keyframe: a âncora daquele quadro refeita em alta definição (em pé, o recorte que segue
+  // o assunto); sem ela, o próprio quadro do filme
+  const avif = await avifSupport
+  const tall = mobile && window.innerWidth / window.innerHeight <= 0.66
   document.querySelectorAll<HTMLElement>('[data-bg-frame]').forEach((el) => {
-    el.style.backgroundImage = `url(/frames/${el.dataset.bgFrame!.padStart(4, '0')}.webp${rev(+el.dataset.bgFrame!)})`
+    const s = FIXED.find((x) => x.frame === +el.dataset.bgFrame!)
+    const url = s ? stillUrl(tall ? s.portrait.file : s.file, s, avif) : `/frames/${el.dataset.bgFrame!.padStart(4, '0')}.webp${rev(+el.dataset.bgFrame!)}`
+    el.style.backgroundImage = `url(${url})`
   })
   document.querySelectorAll<HTMLElement>('[data-stat]').forEach((el) => {
     el.querySelector('[data-num]')!.textContent = Number(el.dataset.stat).toLocaleString('pt-BR')
