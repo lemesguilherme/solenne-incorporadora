@@ -70,10 +70,15 @@ const avifOk = avifSupport.then((ok) => ok && AVIF_DIRS.size > 0)
 let avif = false // nos quadros (séries completas)
 let avifStills = false // nas imagens que têm .avif
 export const stillUrl = (file: string, s: StillDef, ok: boolean) => (ok && s.avif ? file.replace(/\.webp$/, '.avif') : file)
-// Os quadros têm cache de 1 ano com o mesmo nome. Os que foram regravados depois (a extensão das imagens
-// de repouso, scripts/extend_stills.py) levam a versão na URL, para ninguém ficar com o quadro antigo.
-const EXT = (gen as { extend?: { v: string; ranges: number[][] } }).extend
-export const rev = (i: number) => (EXT && EXT.ranges.some(([a, b]) => i >= a && i <= b) ? `?v=${EXT.v}` : '')
+// Os quadros têm cache de 1 ano com o mesmo nome. Os que foram regravados depois levam a versão na URL,
+// para ninguém ficar com o quadro antigo: `flow` é o detalhe levado por fluxo óptico (scripts/fluxo.py),
+// `extend` a extensão das imagens de repouso por homografia (scripts/extend_stills.py).
+type Rev = { v: string; ranges: number[][] } | undefined
+const REVS = [(gen as { flow?: Rev }).flow, (gen as { extend?: Rev }).extend]
+export const rev = (i: number) => {
+  const r = REVS.find((x) => x && x.ranges.some(([a, b]) => i >= a && i <= b))
+  return r ? `?v=${r.v}` : ''
+}
 const src = (i: number, dir: string) => `/${dir}/${pad(i)}.${avif && AVIF_DIRS.has(dir) ? 'avif' : 'webp'}${rev(i)}`
 const LARGE_PX = 2100
 // Janela de carga (em quadros do filme): WIN_BASE à frente parado ou devagar, mais WIN_LOOK_S segundos
