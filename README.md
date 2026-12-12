@@ -75,6 +75,13 @@ cintilar no scroll. O tom continua o do quadro composto. Da versão de 3840 px s
 deitado e carga inicial). Cada aparelho baixa só a sua. As imagens de repouso passam pelo mesmo upscale, de
 2720 para 4080 px.
 
+Perto de cada repouso a câmera anda pouco, e o quadro é, com erro de fração de pixel, uma homografia do
+quadro do repouso. Nesses quadros (`scripts/extend_stills.py`) o detalhe fino vem da própria imagem de
+repouso, levada ao quadro por essa homografia, já na grade de 3840 px; o tom continua o do quadro. O alcance
+é medido, não fixo: peso total enquanto o erro na pior região do quadro fica abaixo de 0,8 px, caindo em
+rampa até zero em 2 px. Assim a nitidez não cai na chegada ao repouso. Os quadros trocados levam uma
+versão na URL, porque o cache deles é de 1 ano.
+
 As séries de 1920, 2560 e o recorte em pé saem também em AVIF (q65, 22% a 28% menores que o WebP com a
 mesma fidelidade). O site só usa AVIF numa série quando `src/avif.json` diz que ela está completa, e só
 se o navegador decodifica; senão, WebP. Quem gera os AVIF e o manifesto é `scripts/build_avif.py`.
@@ -195,7 +202,8 @@ em `REALESRGAN_DIR`, padrão `~/tools/realesrgan-ncnn-vulkan`) com o modelo que
 
 Os AVIF saem depois, de forma separada e retomável, a partir desse cache:
 `python -X utf8 scripts/build_avif.py` (até 4 processos, nunca apaga os WebP, pula o que já está pronto e
-só no fim liga o AVIF em `src/avif.json`).
+só no fim liga o AVIF em `src/avif.json`). `scripts/extend_stills.py` apaga os AVIF dos quadros que regrava:
+rodar o `build_avif.py` em seguida refaz só esses.
 
 ## Verificações
 
@@ -214,6 +222,8 @@ só no fim liga o AVIF em `src/avif.json`).
 | `node scripts/check_fallback.mjs [--mobile]` | Sem AVIF (simulado), o site pede só WebP e desenha tudo; com AVIF, pede AVIF nas séries ligadas |
 | `node scripts/shots_explore.mjs` | Capturas de cada estado da Etapa 2 em seis telas (de 1920 × 1080 a 360 × 740); falha se a etiqueta, a ficha ou a maquete saem da área livre |
 | `node scripts/pranchas.mjs` | Pranchas de revisão de cada capítulo, com os quadros do meio das transições |
+| `python -X utf8 scripts/nitidez.py` | Nitidez de cada quadro em relação à imagem de repouso mais próxima, por trecho |
+| `python -X utf8 scripts/prancha_extensao.py` | Extensão das imagens de repouso, antes × depois: prancha em 100% de zoom, vídeo do trecho e fatia no tempo de cada imagem-chave |
 | `npm run record` | Vídeos de apresentação em 16:9 e 9:16, a 60 fps |
 
 `check_ui`, `check_fallback`, `perf`, `preload_time`, `traffic`, `touch_perf` usam a versão de produção: rode `npm run build` antes.
